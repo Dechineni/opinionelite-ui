@@ -3,6 +3,8 @@ export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
+import { isUsableExternalId } from "@/lib/identifiers";
+import { validateDrakoAccess, requiresDrakoProtection } from "@/lib/drako/validation";
 
 const isUniqueViolation = (e: any) => {
   const msg = String(e?.message || "");
@@ -118,7 +120,31 @@ export async function GET(
   const url = new URL(req.url);
   const supplierId = (url.searchParams.get("supplierId") || "").trim();
   const externalId = (url.searchParams.get("id") || "").trim();
+  const requiresProtection = await requiresDrakoProtection(prisma, supplierId, externalId);
+
+  if (requiresProtection) {
+    const validation =
+      await validateDrakoAccess(
+        prisma,
+        projectId,
+        supplierId
+      );
+
+    if (!validation.valid) {
+      return NextResponse.json(
+        {
+          error:
+            "This survey is currently unavailable.",
+        },
+        {
+          status: validation.status,
+        }
+      );
+    }
+  }
+
   const recid = (url.searchParams.get("recid") || "").trim();
+  const usableExternalId = isUsableExternalId(externalId);
 
   const cached = memGet(`live:${projectId}`);
 
@@ -177,7 +203,7 @@ export async function GET(
 
   // If recid is not coming from URL, try to find an existing stored recid.
   // Priority: SurveyRedirect -> Respondent -> SupplierEntry.
-  if (!effectiveRecid && haveRealId && externalId) {
+  if (!effectiveRecid && haveRealId && usableExternalId) {
     const surveyRedirectRecid = await prisma.surveyRedirect.findFirst({
       where: {
         projectId: projectIdReal,
@@ -265,7 +291,7 @@ export async function GET(
   // Look for existing SurveyRedirect by natural key.
   let reusableRedirect: { id: string; result: string | null } | null = null;
 
-  if (haveRealId && externalId && supplierId) {
+  if (haveRealId && usableExternalId && supplierId) {
     const existingRedirect = await prisma.surveyRedirect.findFirst({
       where: {
         projectId: projectIdReal,
@@ -416,7 +442,7 @@ export async function GET(
   }
 
   // best-effort respondent ensure
-  if (haveRealId && externalId) {
+  if (haveRealId && usableExternalId) {
     try {
       if (supplierId) {
         const found = await prisma.respondent.findUnique({
@@ -515,7 +541,7 @@ export async function GET(
     }
   }
 
-  if (LOG_REDIRECT && haveRealId) {
+  if (LOG_REDIRECT && haveRealId && usableExternalId) {
     try {
       if (reusableRedirect) {
         await prisma.surveyRedirect.update({
