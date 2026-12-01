@@ -37,6 +37,22 @@ function genderFor(answerId: string | null, label: string): "Male" | "Female" | 
   return null;
 }
 
+function launchUrl(
+  req: Request,
+  projectCode: string,
+  session: { supplierCode: string; rid: string },
+  age: number,
+  gender: "Male" | "Female" | null
+) {
+  const launch = new URL(`/api/projects/${encodeURIComponent(projectCode)}/launch`, new URL(req.url).origin);
+  launch.searchParams.set("supplierId", session.supplierCode);
+  launch.searchParams.set("id", session.rid);
+  launch.searchParams.set("fromPrescreen", "1");
+  launch.searchParams.set("birthDate", birthDateForAge(age));
+  if (gender) launch.searchParams.set("gender", gender);
+  return launch.toString();
+}
+
 export async function POST(req: Request) {
   try {
     const prisma = getPrisma();
@@ -50,6 +66,18 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Session expired. Please use your link again." }, { status: 404 });
     }
     if (session.status !== "PRESCREEN") {
+      // double click / back button: send an already-routed respondent on to the same survey
+      if (session.status === "ROUTED" && session.projectId && !session.isTest && session.age != null) {
+        const project = await prisma.project.findUnique({
+          where: { id: session.projectId },
+          select: { code: true },
+        });
+        if (project) {
+          return NextResponse.json({
+            redirectUrl: launchUrl(req, project.code, session, session.age, genderFor(session.genderAnswerId, "")),
+          });
+        }
+      }
       return NextResponse.json({ error: "This link was already used." }, { status: 409 });
     }
 
@@ -61,6 +89,7 @@ export async function POST(req: Request) {
     let genderLabel = "";
     let employed: boolean | null = null;
     const stored: Record<string, unknown> = {};
+    const providerProfile: Record<string, string[]> = {};
 
     for (const q of questions) {
       if (!q.available) continue;
@@ -84,6 +113,10 @@ export async function POST(req: Request) {
 
       stored[q.slotKey] = picked;
       if (q.providerQuestionId) profile.answers[q.providerQuestionId] = picked;
+      // region/state are derived by the client from location; never send them to its profile
+      if (q.providerQuestionId && q.slotKey !== "region" && q.slotKey !== "state") {
+        providerProfile[q.providerQuestionId] = picked;
+      }
 
       if (q.slotKey === "gender") {
         genderAnswerId = picked[0];
@@ -111,7 +144,7 @@ export async function POST(req: Request) {
       where: { id: session.id },
       data: {
         // slot answers for reports + provider-keyed answers for the client profile
-        answersJson: JSON.stringify({ ...stored, __provider: profile.answers }),
+        answersJson: JSON.stringify({ ...stored, __provider: providerProfile }),
         age: profile.age,
         genderAnswerId: genderAnswerId ?? (profile.answers[TOLUNA_GENDER_QID]?.[0] || null),
         employed,
@@ -170,18 +203,8 @@ export async function POST(req: Request) {
       update: { lastEnteredAt: now, entryCount: { increment: 1 } },
     });
 
-    const launch = new URL(
-      `/api/projects/${encodeURIComponent(picked.candidate.projectCode)}/launch`,
-      new URL(req.url).origin
-    );
-    launch.searchParams.set("supplierId", session.supplierCode);
-    launch.searchParams.set("id", session.rid);
-    launch.searchParams.set("fromPrescreen", "1");
-    launch.searchParams.set("birthDate", birthDateForAge(profile.age));
-    const gender = genderFor(genderAnswerId, genderLabel);
-    if (gender) launch.searchParams.set("gender", gender);
-
-    return NextResponse.json({ redirectUrl: launch.toString() });
+    const launch = launchUrl(req, picked.candidate.projectCode, session, profile.age, genderFor(genderAnswerId, genderLabel));
+    return NextResponse.json({ redirectUrl: launch });
   } catch (err: any) {
     console.error("router route error:", err);
     return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 });

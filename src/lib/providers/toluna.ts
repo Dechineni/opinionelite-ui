@@ -666,7 +666,7 @@ async function updateTolunaMember(args: TolunaEnsureMemberArgs) {
   });
 }
 
-export async function ensureTolunaMember(args: TolunaEnsureMemberArgs) {
+async function ensureTolunaMemberOnce(args: TolunaEnsureMemberArgs) {
   try {
     return await addTolunaMember(args);
   } catch (err) {
@@ -684,6 +684,23 @@ export async function ensureTolunaMember(args: TolunaEnsureMemberArgs) {
     }
 
     return await updateTolunaMember(args);
+  }
+}
+
+/**
+ * Registers / updates the member. Extra profile answers (from the router) are
+ * a bonus: Toluna rejects some of them (e.g. values it derives itself), so if
+ * the call fails with them we retry with the basic profile only.
+ */
+export async function ensureTolunaMember(args: TolunaEnsureMemberArgs) {
+  if (!args.extraAnswers || args.extraAnswers.length === 0) {
+    return ensureTolunaMemberOnce(args);
+  }
+  try {
+    return await ensureTolunaMemberOnce(args);
+  } catch (err) {
+    console.warn("Toluna rejected router answers; retrying with the basic profile:", err);
+    return ensureTolunaMemberOnce({ ...args, extraAnswers: [] });
   }
 }
 
