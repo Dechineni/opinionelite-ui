@@ -15,7 +15,7 @@ import { API_CLIENT_SELECT, clientCountries } from "@/lib/api-module/sync";
 import { fetchTolunaQuotas } from "@/lib/providers/toluna";
 
 export async function GET(req: Request) {
-  if (!canUseApiModule(req)) {
+  if (!(await canUseApiModule(req))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -122,7 +122,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!isLoggedIn(req) && !hasSyncSecret(req)) {
+  if (!isLoggedIn(req) && !(await hasSyncSecret(req))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

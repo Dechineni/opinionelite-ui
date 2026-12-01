@@ -11,7 +11,7 @@ import { canUseApiModule } from "@/lib/api-module/auth";
 import { API_CLIENT_SELECT, clientCountries } from "@/lib/api-module/sync";
 
 export async function GET(req: Request) {
-  if (!canUseApiModule(req)) {
+  if (!(await canUseApiModule(req))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
