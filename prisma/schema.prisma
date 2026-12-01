@@ -600,6 +600,13 @@ model VendorApiAccess {
   regularEnabled Boolean   @default(true)
   /// see client API projects (masked) through the router
   routerEnabled  Boolean   @default(true)
+  /// STANDARD: vendor sees only its CPI = payoutPct% of the client CPI
+  /// SHARED:   vendor also sees a client CPI = shownClientCpiPct% of the real one,
+  ///           and its CPI = payoutPct% of that shown client CPI
+  cpiMode           String   @default("STANDARD")
+  /// null = use the default percentage (API -> Vendor API)
+  payoutPct         Decimal? @db.Decimal(5, 2)
+  shownClientCpiPct Decimal  @default(50) @db.Decimal(5, 2)
   webhookUrl     String?
   webhookSecret  String?
   lastUsedAt     DateTime?
