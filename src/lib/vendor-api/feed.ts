@@ -265,7 +265,8 @@ export async function routerLinks(prisma: PrismaClient, vendor: VendorContext, o
     _count: { _all: true },
   });
   const liveBy = new Map(live.map((g) => [g.countryCode, g._count._all]));
-  return Object.entries(TOLUNA_LOCALES).map(([cc, locale]) => ({
+  // only countries that have live surveys right now
+  return Object.entries(TOLUNA_LOCALES).filter(([cc]) => (liveBy.get(cc) ?? 0) > 0).map(([cc, locale]) => ({
     country: cc,
     locale,
     liveSurveys: liveBy.get(cc) ?? 0,

@@ -18,6 +18,7 @@ import {
   fetchTolunaQuotas,
   fetchTolunaReferenceBundle,
   resolveTolunaPanelGuid,
+  TOLUNA_EXTRA_CULTURES,
   type TolunaClientConfig,
   type TolunaQuota,
   type TolunaSurvey,
@@ -31,7 +32,7 @@ import {
 } from "./targeting";
 
 /** Countries the Toluna integration supports (one panel GUID each). */
-export const TOLUNA_COUNTRIES = ["US", "CA", "GB", "IN", "BR"] as const;
+export const TOLUNA_COUNTRIES = ["US", "CA", "GB", "IN", "BR", ...Object.keys(TOLUNA_EXTRA_CULTURES)] as string[];
 
 export { MIN_ROUTER_CPI } from "./router";
 
@@ -54,6 +55,7 @@ export const API_CLIENT_SELECT = {
   panelGuidEnCa: true,
   panelGuidEnIn: true,
   panelGuidPtBr: true,
+  panelGuidsJson: true,
 } as const;
 
 export type ApiClientRow = TolunaClientConfig & { providerType: string | null };
@@ -141,7 +143,8 @@ export type SyncResult = {
 };
 
 function languageFor(countryCode: string) {
-  return countryCode === "BR" ? "por" : "eng";
+  if (countryCode === "BR") return "por";
+  return TOLUNA_EXTRA_CULTURES[countryCode]?.language || "eng";
 }
 
 function addDays(d: Date, days: number) {

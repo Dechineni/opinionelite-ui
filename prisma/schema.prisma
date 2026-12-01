@@ -31,6 +31,7 @@ model Client {
   panelGuidEnCa String?
   panelGuidEnIn String?
   panelGuidPtBr String?
+  panelGuidsJson String?
 
   refDataUrl     String?
   partnerAuthKey String?

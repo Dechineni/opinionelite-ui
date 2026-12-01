@@ -89,6 +89,7 @@ export async function GET(
             panelGuidEnCa: true,
             panelGuidEnIn: true,
             panelGuidPtBr: true,
+        panelGuidsJson: true,
           },
         },
       },
@@ -196,6 +197,7 @@ export async function GET(
       panelGuidEnCa: project.client.panelGuidEnCa,
       panelGuidEnIn: project.client.panelGuidEnIn,
       panelGuidPtBr: project.client.panelGuidPtBr,
+      panelGuidsJson: project.client.panelGuidsJson,
     } satisfies TolunaClientConfig;
 
     // Router respondents: pass their router answers to the client profile too,
