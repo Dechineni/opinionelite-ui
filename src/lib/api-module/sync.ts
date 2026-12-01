@@ -230,7 +230,10 @@ export async function syncClientCountry(args: {
       },
     });
 
-    const byKey = new Map(existing.map((e) => [`${e.surveyCode}::${e.quotaId}`, e]));
+    type ExistingRow = (typeof existing)[number];
+    const byKey = new Map<string, ExistingRow>(
+      existing.map((e): [string, ExistingRow] => [`${e.surveyCode}::${e.quotaId}`, e])
+    );
     const now = new Date();
     let outOfBudget = false;
 
