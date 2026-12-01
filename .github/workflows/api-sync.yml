@@ -23,7 +23,7 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Sync every API client and country
         env:
@@ -48,7 +48,10 @@ jobs:
             country=$(echo "$job" | jq -r .countries)
             name=$(echo "$job" | jq -r .name)
             runId=""
-            for i in $(seq 1 50); do
+            # at most 12 steps (~450 surveys) per country per run, so every country gets a turn;
+            # the next run carries on where this one stopped
+            finished=0
+            for i in $(seq 1 12); do
               body=$(jq -nc --arg c "$clientId" --arg cc "$country" --arg r "$runId" \
                 '{clientId: $c, countryCode: $cc, runId: (if $r == "" then null else $r end)}')
               res=$(curl -sS -X POST -H "content-type: application/json" \
@@ -62,9 +65,13 @@ jobs:
               runId=$(echo "$res" | jq -r .runId)
               if [ "$(echo "$res" | jq -r .done)" = "true" ]; then
                 echo "$name $country: $(echo "$res" | jq -c '{surveysSeen, created, updated, closed}')"
+                finished=1
                 break
               fi
             done
+            if [ "$finished" = "0" ] && [ "$failed" = "0" ]; then
+              echo "$name $country: more to do, continues next run"
+            fi
           done <<< "$jobs"
 
           exit $failed
