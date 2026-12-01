@@ -13,6 +13,7 @@ export function middleware(req: NextRequest) {
     pathname.startsWith("/projects") ||
     pathname.startsWith("/client") ||
     pathname.startsWith("/supplier") ||
+    pathname.startsWith("/api-module") ||
     pathname.startsWith("/reports") ||
     pathname.startsWith("/users"); // admin area
 
@@ -48,6 +49,7 @@ export const config = {
     "/projects/:path*",
     "/client/:path*",
     "/supplier/:path*",
+    "/api-module/:path*",
     "/reports/:path*",
     "/users/:path*",
   ],

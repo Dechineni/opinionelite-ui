@@ -1,0 +1,69 @@
+# Pulls live surveys from client APIs (Toluna) every 15 minutes and launches /
+# updates / closes the matching API projects.
+#
+# Needs two repository secrets (Settings → Secrets and variables → Actions):
+#   API_SYNC_BASE_URL  e.g. https://opinion-elite.com  (or the test site URL)
+#   API_SYNC_SECRET    same value as the API_SYNC_SECRET variable in Cloudflare
+# If they are not set the job does nothing.
+#
+# Note: GitHub only runs scheduled workflows from the default branch (main).
+# On other branches use "Run workflow" or the "Sync surveys now" button.
+
+name: API survey sync
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: api-survey-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Sync every API client and country
+        env:
+          BASE: ${{ secrets.API_SYNC_BASE_URL }}
+          SECRET: ${{ secrets.API_SYNC_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE:-}" ] || [ -z "${SECRET:-}" ]; then
+            echo "API_SYNC_BASE_URL / API_SYNC_SECRET not set - skipping."
+            exit 0
+          fi
+          BASE="${BASE%/}"
+
+          clients=$(curl -fsS -H "x-sync-secret: $SECRET" "$BASE/api/api-module/clients")
+          jobs=$(echo "$clients" | jq -c '.items[] | {clientId: .id, name: .name, countries: .countries[]}')
+
+          failed=0
+          while IFS= read -r job; do
+            [ -z "$job" ] && continue
+            clientId=$(echo "$job" | jq -r .clientId)
+            country=$(echo "$job" | jq -r .countries)
+            name=$(echo "$job" | jq -r .name)
+            runId=""
+            for i in $(seq 1 50); do
+              body=$(jq -nc --arg c "$clientId" --arg cc "$country" --arg r "$runId" \
+                '{clientId: $c, countryCode: $cc, runId: (if $r == "" then null else $r end)}')
+              res=$(curl -sS -X POST -H "content-type: application/json" \
+                -H "x-sync-secret: $SECRET" -d "$body" "$BASE/api/api-module/sync" || true)
+              err=$(echo "$res" | jq -r '.error // empty' 2>/dev/null || echo "bad response")
+              if [ -n "$err" ]; then
+                echo "::warning::$name $country: $err"
+                failed=1
+                break
+              fi
+              runId=$(echo "$res" | jq -r .runId)
+              if [ "$(echo "$res" | jq -r .done)" = "true" ]; then
+                echo "$name $country: $(echo "$res" | jq -c '{surveysSeen, created, updated, closed}')"
+                break
+              fi
+            done
+          done <<< "$jobs"
+
+          exit $failed
