@@ -150,6 +150,12 @@ model Project {
   sentryRespondentResults      SentryRespondentResult[]
 
   supplierEntries SupplierEntry[]
+
+  /// Vendor API: share this (regular) project with API vendors
+  vendorApiEnabled   Boolean   @default(false)
+  vendorApiChangedAt DateTime?
+  /// fixed CPI for API vendors on this project (overrides their % rule); null = use the rule
+  vendorCpiOverride  Decimal?  @db.Decimal(10, 2)
 }
 
 model ProjectQuota {
@@ -205,6 +211,10 @@ model SupplierEntry {
   entrySource  String  @default("LIVE")
   finalSource  String?
   isBackfilled Boolean @default(false)
+
+  /// API module reconciliation of completes: APPROVED | REJECTED (null = pending)
+  reconStatus  String?
+  reconciledAt DateTime?
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
@@ -455,15 +465,190 @@ model ApiSurveySelection {
   projectId String?  @unique
   project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
 
+  /// API module (auto sync) fields
+  /// true when the project was created by the automatic API sync (not by hand)
+  autoCreated    Boolean   @default(false)
+  /// true while the client API still lists this survey/quota
+  isLive         Boolean   @default(true)
+  /// B2B = targeting contains employment / job / industry / company criteria
+  isB2B          Boolean   @default(false)
+  /// structured targeting rules used by the router (JSON array of layers)
+  targetingRulesJson String?
+  mobileAllowed  Boolean   @default(true)
+  tabletAllowed  Boolean   @default(true)
+  desktopAllowed Boolean   @default(true)
+  lastSyncedAt   DateTime?
+  closedAt       DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([isLive])
   @@unique([clientId, countryCode, surveyCode, quotaId], map: "ApiSurveySelection_unique_selection")
   @@index([clientId])
   @@index([providerType])
   @@index([countryCode])
   @@index([surveyCode])
   @@index([quotaId])
+}
+
+/// API module: a client's supply API we pull surveys from (Toluna today).
+/// Credentials stay on the Client row; this holds the schedule and switches.
+model ApiConnection {
+  id             String    @id @default(cuid())
+  clientId       String
+  name           String
+  type           String    @default("toluna")
+  everyMinutes   Int       @default(10)
+  autoLaunch     Boolean   @default(true)
+  pauseMissing   Boolean   @default(true)
+  enabled        Boolean   @default(true)
+  lastSyncAt     DateTime?
+  lastSyncStatus String?
+  lastSyncSummary String?
+  lastSyncError  String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([clientId, type])
+}
+
+/// API module key/value settings (rate card, router options)
+model ApiSetting {
+  key       String   @id
+  valueJson String
+  updatedAt DateTime @updatedAt
+}
+
+/// A vendor that sends traffic to the router
+model RouterSupplier {
+  id                 String   @id @default(cuid())
+  supplierId         String   @unique
+  /// short key used in router links (&s=...)
+  linkKey            String   @unique
+  /// FIXED = $ per complete, PERCENT = % of client CPI
+  payoutType         String   @default("FIXED")
+  payoutValue        Decimal  @default(0) @db.Decimal(10, 2)
+  useVendorRedirects Boolean  @default(true)
+  completeUrl        String?
+  terminateUrl       String?
+  overQuotaUrl       String?
+  qualityTermUrl     String?
+  securityTermUrl    String?
+  enabled            Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+/// Router pre-screener: one row per country-language per router question (1..13)
+model RouterQuestion {
+  id                 String   @id @default(cuid())
+  locale             String // e.g. ENG-US
+  countryCode        String
+  slot               Int
+  slotKey            String // age, gender, region, state, education, income, ethnicity, employment, job_title, industry, revenue, department, decision_maker
+  providerQuestionId String?
+  providerName       String?
+  questionText       String?
+  /// "number" | "single" | "multi"
+  controlType        String   @default("single")
+  /// [{ id, label }]
+  optionsJson        String?
+  /// "all" | "employed"
+  shownTo            String   @default("all")
+  available          Boolean  @default(false)
+  updatedAt          DateTime @updatedAt
+
+  @@unique([locale, slot])
+  @@index([countryCode])
+}
+
+/// One respondent's pass through the router
+model RouterSession {
+  id               String    @id
+  routerSupplierId String
+  supplierCode     String
+  locale           String
+  countryCode      String
+  rid              String
+  isTest           Boolean   @default(false)
+  answersJson      String?
+  age              Int?
+  genderAnswerId   String?
+  employed         Boolean?
+  device           String?
+  ip               String?
+  userAgent        String?
+  status           String    @default("PRESCREEN") // PRESCREEN, ROUTED, NO_MATCH
+  matchLevel       String? // FULL, AGE_GENDER, AGE, CLOSEST
+  projectId        String?
+  createdAt        DateTime  @default(now())
+  routedAt         DateTime?
+
+  @@index([supplierCode, createdAt])
+  @@index([projectId, routedAt])
+  @@index([locale, createdAt])
+  @@index([rid])
+}
+
+/// Vendor API access: one key per vendor (Supplier). Only a hash of the key is stored.
+model VendorApiAccess {
+  id             String    @id @default(cuid())
+  supplierId     String    @unique
+  keyHash        String    @unique
+  keyPrefix      String
+  enabled        Boolean   @default(true)
+  /// see regular projects switched on for vendors
+  regularEnabled Boolean   @default(true)
+  /// see client API projects (masked) through the router
+  routerEnabled  Boolean   @default(true)
+  /// STANDARD: vendor sees only its CPI = payoutPct% of the client CPI
+  /// SHARED:   vendor also sees a client CPI = shownClientCpiPct% of the real one,
+  ///           and its CPI = payoutPct% of that shown client CPI
+  cpiMode           String   @default("STANDARD")
+  /// null = use the default percentage (API -> Vendor API)
+  payoutPct         Decimal? @db.Decimal(5, 2)
+  shownClientCpiPct Decimal  @default(50) @db.Decimal(5, 2)
+  webhookUrl     String?
+  webhookSecret  String?
+  lastUsedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+/// Notifications sent to vendors (webhook log)
+model VendorEvent {
+  id          String    @id @default(cuid())
+  supplierId  String
+  type        String // project.published, project.paused, project.resumed, project.closed, project.unpublished, reconciliation.completed
+  projectCode String?
+  payloadJson String
+  status      String    @default("PENDING") // PENDING, SENT, FAILED, NO_WEBHOOK
+  attempts    Int       @default(0)
+  error       String?
+  createdAt   DateTime  @default(now())
+  sentAt      DateTime?
+
+  @@index([supplierId, createdAt])
+  @@index([status])
+}
+
+/// One row per automatic API sync run (per client + country)
+model ApiSyncRun {
+  id          String    @id @default(cuid())
+  clientId    String
+  countryCode String
+  trigger     String    @default("manual")
+  status      String    @default("RUNNING")
+  surveysSeen Int       @default(0)
+  created     Int       @default(0)
+  updated     Int       @default(0)
+  closed      Int       @default(0)
+  error       String?
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+
+  @@index([clientId, countryCode, startedAt])
 }
 
 model RespondentLaunchProfile {

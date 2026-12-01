@@ -45,6 +45,9 @@ type ApiProject = {
   surveyCode?: string;
   quotaId?: string;
   providerType?: string;
+  isB2B?: boolean;
+  isLive?: boolean;
+  autoCreated?: boolean;
 };
 
 type ApiResp = {
@@ -61,7 +64,13 @@ const emptyStatusCounts: Record<ProjectStatus, number> = {
   BID: 0,
 };
 
-export default function ApiProjectList() {
+export default function ApiProjectList({
+  clientId = "",
+  countryCode = "",
+}: {
+  clientId?: string;
+  countryCode?: string;
+} = {}) {
   const [q, setQ] = useState("");
 
   const [status, setStatus] = useState<
@@ -93,7 +102,9 @@ export default function ApiProjectList() {
       )}&page=${page}&pageSize=${pageSize}` +
       (status === "ALL"
         ? ""
-        : `&status=${status}`);
+        : `&status=${status}`) +
+      (clientId ? `&clientId=${encodeURIComponent(clientId)}` : "") +
+      (countryCode ? `&countryCode=${encodeURIComponent(countryCode)}` : "");
 
     fetch(url, {
       signal: controller.signal,
@@ -136,7 +147,7 @@ export default function ApiProjectList() {
     return () => {
       controller.abort();
     };
-  }, [q, page, status]);
+  }, [q, page, status, clientId, countryCode]);
 
   const pill = (
     label: string,
@@ -363,6 +374,16 @@ export default function ApiProjectList() {
 
                     <td className="px-4 py-3">
                       {row.name}
+                      {row.isB2B ? (
+                        <span className="ml-2 rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                          B2B
+                        </span>
+                      ) : null}
+                      {row.isLive === false ? (
+                        <span className="ml-2 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                          Closed by client
+                        </span>
+                      ) : null}
                     </td>
 
                     <td className="px-4 py-3">

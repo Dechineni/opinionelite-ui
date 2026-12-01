@@ -50,27 +50,27 @@ export type TolunaClientConfig = {
   panelGuidPtBr?: string | null;
 };
 
-type TolunaQuestionAnswerRef = {
+export type TolunaQuestionAnswerRef = {
   QuestionID?: number;
   AnswerIDs?: number[];
   AnswerValues?: string[];
   IsRoutable?: boolean;
 };
 
-type TolunaSubQuota = {
+export type TolunaSubQuota = {
   SubQuotaID?: number;
   CurrentCompletes?: number;
   MaxTargetCompletes?: number;
   QuestionsAndAnswers?: TolunaQuestionAnswerRef[];
 };
 
-type TolunaLayer = {
+export type TolunaLayer = {
   LayerID?: number;
   LayerName?: string;
   SubQuotas?: TolunaSubQuota[];
 };
 
-type TolunaQuota = {
+export type TolunaQuota = {
   QuotaID?: number;
   EstimatedCompletesRemaining?: number;
   CompletesRequired?: number;
@@ -81,8 +81,11 @@ type TolunaPrice = {
   Amount?: number;
 };
 
-type TolunaSurvey = {
+export type TolunaSurvey = {
   SurveyID?: number;
+  IsMobileAllowed?: boolean;
+  IsNonMobileAllowed?: boolean;
+  IsTabletAllowed?: boolean;
   SurveyName?: string;
   WaveID?: number;
   LOI?: number;
@@ -91,7 +94,7 @@ type TolunaSurvey = {
   Quotas?: TolunaQuota[];
 };
 
-type TolunaGetQuotasResponse = {
+export type TolunaGetQuotasResponse = {
   Surveys?: TolunaSurvey[];
   Result?: string;
   ResultCode?: number;
@@ -107,7 +110,25 @@ export type TolunaLaunchProfile = {
 type TolunaEnsureMemberArgs = {
   client: TolunaClientConfig;
   profile: TolunaLaunchProfile;
+  /** extra profile answers (e.g. from the router pre-screener) */
+  extraAnswers?: Array<{ QuestionID: number; AnswerID: number }>;
 };
+
+function memberAnswers(args: TolunaEnsureMemberArgs, gender: "Male" | "Female") {
+  const list: Array<{ QuestionID: number; AnswerID: number }> = [
+    { QuestionID: 1001007, AnswerID: getTolunaGenderAnswerId(gender) },
+  ];
+  const seen = new Set(list.map((a) => `${a.QuestionID}:${a.AnswerID}`));
+  for (const a of args.extraAnswers || []) {
+    if (!Number.isFinite(a.QuestionID) || !Number.isFinite(a.AnswerID)) continue;
+    if (a.QuestionID === 1001007) continue;
+    const k = `${a.QuestionID}:${a.AnswerID}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    list.push(a);
+  }
+  return list;
+}
 
 type TolunaGenerateInviteArgs = {
   client: TolunaClientConfig;
@@ -124,7 +145,7 @@ type TolunaInviteResponse = {
   ResultCode?: number;
 };
 
-type RefQuestionAnswerRow = {
+export type RefQuestionAnswerRow = {
   IsRoutable?: boolean;
   InternalName?: string;
   TranslatedQuestion?: {
@@ -144,12 +165,12 @@ type RefQuestionAnswerRow = {
   }> | null;
 };
 
-type RefBundle = {
+export type RefBundle = {
   questionsById: Map<string, string>;
   answersById: Map<string, string>;
 };
 
-function resolveTolunaPanelGuid(
+export function resolveTolunaPanelGuid(
   countryCode: string,
   client: Pick<TolunaClientConfig, "panelGuidEnUs" | "panelGuidEnCa" | "panelGuidEnIn" | "panelGuidEnGb" | "panelGuidPtBr">
 ) {
@@ -206,7 +227,7 @@ function formatMoney(value: unknown) {
   return Number.isFinite(n) ? n.toFixed(2) : "";
 }
 
-const TOLUNA_AGE_ANSWER_MAP: Record<string, string> = {
+export const TOLUNA_AGE_ANSWER_MAP: Record<string, string> = {
   "2006352": "18-24",
   "2006353": "25-29",
   "2006354": "30-34",
@@ -308,10 +329,11 @@ export async function fetchTolunaQuotas(args: {
   })) as TolunaGetQuotasResponse;
 }
 
-async function fetchTolunaReferenceBundle(args: {
+/** Raw Toluna reference data (questions + answers) for one country. */
+export async function fetchTolunaReferenceRows(args: {
   client: TolunaClientConfig;
   countryCode: string;
-}): Promise<RefBundle | null> {
+}): Promise<RefQuestionAnswerRow[] | null> {
   const { client } = args;
   const countryCode = String(args.countryCode || "").trim().toUpperCase();
 
@@ -345,7 +367,15 @@ async function fetchTolunaReferenceBundle(args: {
     body: JSON.stringify(body),
   });
 
-  const rows: RefQuestionAnswerRow[] = Array.isArray(json) ? json : [];
+  return Array.isArray(json) ? (json as RefQuestionAnswerRow[]) : [];
+}
+
+export async function fetchTolunaReferenceBundle(args: {
+  client: TolunaClientConfig;
+  countryCode: string;
+}): Promise<RefBundle | null> {
+  const rows = await fetchTolunaReferenceRows(args);
+  if (!rows) return null;
 
   const questionsById = new Map<string, string>();
   const answersById = new Map<string, string>();
@@ -587,12 +617,7 @@ async function addTolunaMember(args: TolunaEnsureMemberArgs) {
     PostalCode: "",
     IsActive: true,
     IsTest: getTolunaIsTestFlag(),
-    AnsweredQuestions: [
-      {
-        QuestionID: 1001007,
-        AnswerID: getTolunaGenderAnswerId(normalizedGender),
-      },
-    ],
+    AnsweredQuestions: memberAnswers(args, normalizedGender),
   };
 
   return await fetchJson(url, {
@@ -628,12 +653,7 @@ async function updateTolunaMember(args: TolunaEnsureMemberArgs) {
     PostalCode: "",
     IsActive: true,
     IsTest: getTolunaIsTestFlag(),
-    AnsweredQuestions: [
-      {
-        QuestionID: 1001007,
-        AnswerID: getTolunaGenderAnswerId(normalizedGender),
-      },
-    ],
+    AnsweredQuestions: memberAnswers(args, normalizedGender),
   };
 
   return await fetchJson(url, {
@@ -646,7 +666,7 @@ async function updateTolunaMember(args: TolunaEnsureMemberArgs) {
   });
 }
 
-export async function ensureTolunaMember(args: TolunaEnsureMemberArgs) {
+async function ensureTolunaMemberOnce(args: TolunaEnsureMemberArgs) {
   try {
     return await addTolunaMember(args);
   } catch (err) {
@@ -664,6 +684,23 @@ export async function ensureTolunaMember(args: TolunaEnsureMemberArgs) {
     }
 
     return await updateTolunaMember(args);
+  }
+}
+
+/**
+ * Registers / updates the member. Extra profile answers (from the router) are
+ * a bonus: Toluna rejects some of them (e.g. values it derives itself), so if
+ * the call fails with them we retry with the basic profile only.
+ */
+export async function ensureTolunaMember(args: TolunaEnsureMemberArgs) {
+  if (!args.extraAnswers || args.extraAnswers.length === 0) {
+    return ensureTolunaMemberOnce(args);
+  }
+  try {
+    return await ensureTolunaMemberOnce(args);
+  } catch (err) {
+    console.warn("Toluna rejected router answers; retrying with the basic profile:", err);
+    return ensureTolunaMemberOnce({ ...args, extraAnswers: [] });
   }
 }
 
