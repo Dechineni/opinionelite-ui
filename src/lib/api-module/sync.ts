@@ -246,6 +246,37 @@ export async function syncClientCountry(args: {
     const now = new Date();
     let outOfBudget = false;
 
+    // ---------- surveys the client no longer lists -> close FIRST, on every call.
+    // `desired` is the client's complete current list (fetched above), so this
+    // does not need to wait for all updates; for a big country (thousands of
+    // quota changes) waiting could mean closed surveys stay live in the router.
+    // An empty list is treated as a glitch, never as "everything closed".
+    if (pauseMissing && desired.length > 0) {
+      const liveKeys = new Set(desired.map((d) => `${d.surveyCode}::${d.quotaId}`));
+      const gone = existing.filter(
+        (e) => e.isLive && !liveKeys.has(`${e.surveyCode}::${e.quotaId}`)
+      );
+
+      if (gone.length > 0) {
+        // single SQL statements: updateMany is avoided on the Neon HTTP adapter
+        const goneIds = gone.map((g) => g.id);
+        await prisma.$executeRaw`UPDATE "ApiSurveySelection" SET "isLive" = false, "closedAt" = ${now}, "updatedAt" = ${now} WHERE "id" = ANY(${goneIds}::text[])`;
+
+        const autoProjectIds = gone
+          .filter((g) => g.autoCreated && g.project?.status === "ACTIVE")
+          .map((g) => g.project!.id);
+
+        if (autoProjectIds.length > 0) {
+          await prisma.$executeRaw`UPDATE "Project" SET "status" = 'INACTIVE', "updatedAt" = ${now} WHERE "id" = ANY(${autoProjectIds}::text[])`;
+        }
+        counts.closed += gone.length;
+        budget -= 2;
+
+        // the rows just closed are not live any more for the loop below
+        for (const g of gone) g.isLive = false;
+      }
+    }
+
     for (const d of desired) {
       if (budget <= 2) {
         outOfBudget = true;
@@ -381,29 +412,6 @@ export async function syncClientCountry(args: {
       }
 
       if (selectionChanged || projectChanged) counts.updated += 1;
-    }
-
-    // ---------- surveys the client no longer lists -> close (only when complete)
-    if (!outOfBudget) {
-      const liveKeys = new Set(desired.map((d) => `${d.surveyCode}::${d.quotaId}`));
-      const gone = existing.filter(
-        (e) => e.isLive && !liveKeys.has(`${e.surveyCode}::${e.quotaId}`)
-      );
-
-      if (gone.length > 0 && pauseMissing) {
-        // single SQL statements: updateMany is avoided on the Neon HTTP adapter
-        const goneIds = gone.map((g) => g.id);
-        await prisma.$executeRaw`UPDATE "ApiSurveySelection" SET "isLive" = false, "closedAt" = ${now}, "updatedAt" = ${now} WHERE "id" = ANY(${goneIds}::text[])`;
-
-        const autoProjectIds = gone
-          .filter((g) => g.autoCreated && g.project?.status === "ACTIVE")
-          .map((g) => g.project!.id);
-
-        if (autoProjectIds.length > 0) {
-          await prisma.$executeRaw`UPDATE "Project" SET "status" = 'INACTIVE', "updatedAt" = ${now} WHERE "id" = ANY(${autoProjectIds}::text[])`;
-        }
-        counts.closed += gone.length;
-      }
     }
 
     const done = !outOfBudget;
