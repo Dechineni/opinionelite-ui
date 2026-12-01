@@ -12,8 +12,9 @@
 import type { PrismaClient } from "@prisma/client";
 import { buildSupplierUrl } from "@/lib/supplier-url";
 import { MIN_ROUTER_CPI, TOLUNA_LOCALES } from "@/lib/api-module/router";
-import { safeJson, vendorPayout } from "@/lib/api-module/router-db";
+import { safeJson } from "@/lib/api-module/router-db";
 import type { VendorContext } from "./keys";
+import { loadVendorCpiSettings, vendorCpi } from "./cpi";
 
 export type VendorProject = {
   projectId: string;
@@ -25,7 +26,10 @@ export type VendorProject = {
   language: string;
   ir: number;
   loi: number;
+  /** what the vendor is paid per complete */
   cpi: number | null;
+  /** only for vendors set to see a (reduced) client CPI */
+  clientCpi?: number;
   currency: string;
   nRequired: number;
   completes: number;
@@ -79,17 +83,18 @@ export async function regularProjects(
     take: 500,
     select: {
       id: true, code: true, name: true, projectType: true, status: true, countryCode: true, languageCode: true,
-      ir: true, loi: true, sampleSize: true, supplierCpi: true, currency: true, mobile: true, tablet: true,
+      ir: true, loi: true, sampleSize: true, projectCpi: true, currency: true, mobile: true, tablet: true,
       desktop: true, preScreen: true, quotasEnabled: true, vendorApiEnabled: true, updatedAt: true, vendorApiChangedAt: true,
     },
   });
   if (projects.length === 0) return [];
   const ids = projects.map((p) => p.id);
 
-  const [maps, questions, quotas, completes] = await Promise.all([
+  const [settings, maps, questions, quotas, completes] = await Promise.all([
+    loadVendorCpiSettings(prisma),
     prisma.projectSupplierMap.findMany({
       where: { projectId: { in: ids }, supplierId: vendor.supplierId },
-      select: { projectId: true, cpi: true, quota: true, allowTraffic: true },
+      select: { projectId: true, quota: true, allowTraffic: true },
     }),
     prisma.prescreenQuestion.findMany({
       where: { projectId: { in: ids } },
@@ -137,7 +142,12 @@ export async function regularProjects(
       language: languageOf(p.languageCode),
       ir: p.ir,
       loi: p.loi,
-      cpi: map ? Number(map.cpi) : p.supplierCpi != null ? Number(p.supplierCpi) : null,
+      // per project, from this project's client CPI and the vendor's rule;
+      // the real client CPI is never sent
+      ...(() => {
+        const v = vendorCpi(Number(p.projectCpi) || 0, vendor, settings);
+        return v.shownClientCpi != null ? { cpi: v.cpi, clientCpi: v.shownClientCpi } : { cpi: v.cpi };
+      })(),
       currency: p.currency || "USD",
       nRequired: Math.max(0, (map?.quota ?? p.sampleSize) - done),
       completes: done,
@@ -195,6 +205,7 @@ export async function routerProjects(
     },
   });
 
+  const settings = await loadVendorCpiSettings(prisma);
   const routable = rows.filter((r) => r.project && Number(r.project.projectCpi) >= MIN_ROUTER_CPI);
   const ids = routable.map((r) => r.project!.id);
   const completes = ids.length
@@ -226,7 +237,10 @@ export async function routerProjects(
       language: locale.slice(0, 3).toLowerCase() === "por" ? "pt" : "en",
       ir: p.ir,
       loi: p.loi,
-      cpi: vendorPayout(rs, Number(p.projectCpi) || 0),
+      ...(() => {
+        const v = vendorCpi(Number(p.projectCpi) || 0, vendor, settings);
+        return v.shownClientCpi != null ? { cpi: v.cpi, clientCpi: v.shownClientCpi } : { cpi: v.cpi };
+      })(),
       currency: "USD",
       nRequired: Math.max(0, p.sampleSize - done),
       completes: done,

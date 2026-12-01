@@ -42,6 +42,9 @@ export type VendorContext = {
   supplierName: string;
   regularEnabled: boolean;
   routerEnabled: boolean;
+  cpiMode: string;
+  payoutPct: number | null;
+  shownClientCpiPct: number;
 };
 
 /** Resolves the calling vendor from its API key, or null. */
@@ -70,5 +73,8 @@ export async function authVendor(prisma: PrismaClient, req: Request): Promise<Ve
     supplierName: supplier.name,
     regularEnabled: access.regularEnabled,
     routerEnabled: access.routerEnabled,
+    cpiMode: access.cpiMode,
+    payoutPct: access.payoutPct == null ? null : Number(access.payoutPct),
+    shownClientCpiPct: Number(access.shownClientCpiPct),
   };
 }

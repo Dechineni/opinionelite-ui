@@ -10,6 +10,7 @@ import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
 import { isLoggedIn } from "@/lib/api-module/auth";
 import { vendorPayout } from "@/lib/api-module/router-db";
+import { loadVendorCpiSettings, vendorCpi } from "@/lib/vendor-api/cpi";
 import { COUNTRIES } from "@/data/countries";
 
 const COUNTRY = new Map(COUNTRIES.map((c) => [c.code.toUpperCase(), c.name]));
@@ -167,7 +168,9 @@ export async function GET(req: Request) {
     // ------------------------------------------------------------ vendor invoicing
     const projectIds = Array.from(new Set(completes.map((c) => c.projectId)));
     const supplierIdByCode = new Map(suppliers.map((s) => [s.code, s.id]));
-    const [routerSuppliers, maps] = await Promise.all([
+    const [cpiSettings, vendorRules, routerSuppliers, maps] = await Promise.all([
+      loadVendorCpiSettings(prisma),
+      prisma.vendorApiAccess.findMany({ where: { supplierId: { in: suppliers.map((s) => s.id) } } }),
       prisma.routerSupplier.findMany({ where: { supplierId: { in: suppliers.map((s) => s.id) } } }),
       projectIds.length
         ? prisma.projectSupplierMap.findMany({
@@ -177,6 +180,7 @@ export async function GET(req: Request) {
         : Promise.resolve([] as Array<{ projectId: string; supplierId: string; cpi: unknown }>),
     ]);
     const rsBySupplier = new Map(routerSuppliers.map((r) => [r.supplierId, r]));
+    const ruleBySupplier = new Map(vendorRules.map((r) => [r.supplierId, r]));
     const mapCpi = new Map(maps.map((m) => [`${m.projectId}|${m.supplierId}`, Number(m.cpi) || 0]));
 
     const byVendorProject = new Map<string, any>();
@@ -185,9 +189,19 @@ export async function GET(req: Request) {
       const vName = vendorName.get(c.supplierCode) ?? c.supplierCode;
       const sid = supplierIdByCode.get(c.supplierCode) ?? "";
       const clientCpi = Number(c.project.projectCpi) || 0;
-      const rate =
-        vendorPayout(rsBySupplier.get(sid), clientCpi) ??
-        (mapCpi.get(`${c.projectId}|${sid}`) || null);
+      // API vendors: their CPI rule; then router payout; then the project mapping CPI
+      const apiRule = ruleBySupplier.get(sid);
+      const rate = apiRule
+        ? vendorCpi(
+            clientCpi,
+            {
+              cpiMode: apiRule.cpiMode,
+              payoutPct: apiRule.payoutPct == null ? null : Number(apiRule.payoutPct),
+              shownClientCpiPct: Number(apiRule.shownClientCpiPct),
+            },
+            cpiSettings
+          ).cpi || null
+        : vendorPayout(rsBySupplier.get(sid), clientCpi) ?? (mapCpi.get(`${c.projectId}|${sid}`) || null);
 
       const key = `${vName}|${c.projectId}`;
       const row =

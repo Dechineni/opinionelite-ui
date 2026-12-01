@@ -40,6 +40,9 @@ export async function GET(req: Request) {
         regularEnabled: a?.regularEnabled ?? true,
         routerEnabled: a?.routerEnabled ?? true,
         routerSupplier: routerBy.has(s.id) ? (routerBy.get(s.id) ? "on" : "off") : "none",
+        cpiMode: a?.cpiMode ?? "STANDARD",
+        payoutPct: a?.payoutPct == null ? null : Number(a.payoutPct),
+        shownClientCpiPct: a ? Number(a.shownClientCpiPct) : 50,
         webhookUrl: a?.webhookUrl ?? "",
         hasWebhookSecret: !!a?.webhookSecret,
         lastUsedAt: a?.lastUsedAt ?? null,
@@ -97,9 +100,26 @@ export async function POST(req: Request) {
     if (webhookUrl && !/^https:\/\//i.test(webhookUrl)) {
       return NextResponse.json({ error: "Webhook URL must start with https://" }, { status: 400 });
     }
+    const pct = (v: unknown) => {
+      if (v === null || v === undefined || String(v).trim() === "") return null;
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0 || n > 100) throw new Error("Percentages must be between 0 and 100");
+      return n;
+    };
+    let payoutPct: number | null;
+    let shownPct: number | null;
+    try {
+      payoutPct = pct(b.payoutPct);
+      shownPct = pct(b.shownClientCpiPct);
+    } catch (e: any) {
+      return NextResponse.json({ error: String(e.message) }, { status: 400 });
+    }
     await prisma.vendorApiAccess.update({
       where: { supplierId },
       data: {
+        cpiMode: b.cpiMode === "SHARED" ? "SHARED" : "STANDARD",
+        payoutPct: payoutPct == null ? null : payoutPct.toFixed(2),
+        shownClientCpiPct: (shownPct ?? 50).toFixed(2),
         enabled: b.enabled !== false,
         regularEnabled: b.regularEnabled !== false,
         routerEnabled: b.routerEnabled !== false,
