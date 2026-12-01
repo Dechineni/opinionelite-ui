@@ -1,0 +1,396 @@
+// FILE: src/app/vendor-api-docs/page.tsx
+// Public Vendor API documentation for all suppliers: https://opinion-elite.com/vendor-api-docs
+// No login needed (not in middleware's matcher). Contains no keys or vendor-specific terms.
+export const runtime = "edge";
+
+import React from "react";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = {
+  title: "Opinion Elite Vendor API – Integration Guide",
+  description: "How suppliers receive Opinion Elite projects, send respondents and get reconciliation results.",
+};
+
+const BASE = "https://opinion-elite.com/api/v1/vendor";
+
+function Code({ children }: { children: React.ReactNode }) {
+  return <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[0.85em] text-slate-800">{children}</code>;
+}
+
+function Pre({ children }: { children: string }) {
+  return (
+    <pre className="my-3 overflow-x-auto rounded-lg bg-slate-900 p-4 text-[13px] leading-relaxed text-slate-100">
+      <code>{children}</code>
+    </pre>
+  );
+}
+
+function Table({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) {
+  return (
+    <div className="my-3 overflow-x-auto rounded-lg border border-slate-200 bg-white">
+      <table className="w-full text-left text-sm">
+        <thead className="bg-slate-50 text-slate-600">
+          <tr>{head.map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i} className="border-t border-slate-100 align-top">
+              {r.map((c, j) => <td key={j} className="px-3 py-2 text-slate-700">{c}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
+  return (
+    <section id={id} className="scroll-mt-6 border-t border-slate-200 pt-8">
+      <h2 className="mb-3 text-xl font-semibold text-slate-900">{title}</h2>
+      <div className="space-y-3 text-[15px] leading-relaxed text-slate-700">{children}</div>
+    </section>
+  );
+}
+
+const NAV = [
+  ["overview", "Overview"],
+  ["account", "Your account"],
+  ["auth", "Authentication"],
+  ["endpoints", "Endpoints"],
+  ["fields", "Project fields"],
+  ["respondents", "Sending respondents"],
+  ["sync", "Keeping in sync"],
+  ["webhooks", "Webhooks"],
+  ["recon", "Reconciliation"],
+  ["golive", "Go-live checklist"],
+];
+
+const PROJECT_EXAMPLE = `{
+  "vendor": "Your company",
+  "count": 1,
+  "generatedAt": "2026-12-02T08:00:00.000Z",
+  "projects": [
+    {
+      "projectId": "SR2934",
+      "type": "REGULAR",
+      "name": "Grocery shoppers study",
+      "projectType": "Single",
+      "status": "LIVE",
+      "country": "US",
+      "language": "en",
+      "ir": 40,
+      "loi": 12,
+      "cpi": 1.5,
+      "currency": "USD",
+      "nRequired": 180,
+      "completes": 20,
+      "devices": { "desktop": true, "mobile": true, "tablet": true },
+      "surveyLink": "https://opinion-elite.com/Survey?projectId=SR2934&supplierId=S10xx&id=[identifier]",
+      "targeting": [
+        { "question": "What is your age?", "answers": ["25-34", "35-44"] }
+      ],
+      "quotas": [
+        { "name": "Female", "question": "Gender", "target": 100, "completes": 12, "remaining": 88 }
+      ],
+      "updatedAt": "2026-12-02T07:41:10.000Z"
+    }
+  ]
+}`;
+
+const CHANGES_EXAMPLE = `{
+  "since": "2026-12-02T07:00:00.000Z",
+  "until": "2026-12-02T08:00:00.000Z",
+  "count": 1,
+  "changes": [ { "projectId": "SR2934", "status": "PAUSED", "...": "same fields as /projects" } ]
+}`;
+
+const LINKS_EXAMPLE = `{
+  "links": [
+    { "country": "US", "locale": "ENG-US", "liveSurveys": 1019,
+      "link": "https://opinion-elite.com/router?l=ENG-US&s=xxxxxxxx&rid=[identifier]" }
+  ]
+}`;
+
+const RECON_EXAMPLE = `{
+  "since": "2026-12-01T00:00:00.000Z",
+  "count": 2,
+  "respondents": [
+    { "respondentId": "ABC-000123", "projectId": "SR2934", "status": "APPROVED",
+      "completedAt": "2026-11-28T10:02:00.000Z", "reconciledAt": "2026-12-01T09:00:00.000Z" },
+    { "respondentId": "ABC-000124", "projectId": "SR2934", "status": "REJECTED",
+      "completedAt": "2026-11-28T10:15:00.000Z", "reconciledAt": "2026-12-01T09:00:00.000Z" }
+  ]
+}`;
+
+const WEBHOOK_EXAMPLE = `{
+  "event": "project.paused",
+  "projectId": "SR2934",
+  "occurredAt": "2026-12-02T09:15:00.000Z",
+  "data": { }
+}`;
+
+const VERIFY_EXAMPLE = `import crypto from "node:crypto";
+
+function isFromOpinionElite(rawBody, signatureHeader, secret) {
+  const expected = "sha256=" + crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+  return signatureHeader.length === expected.length &&
+    crypto.timingSafeEqual(Buffer.from(signatureHeader), Buffer.from(expected));
+}`;
+
+export default function VendorApiDocs() {
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-10 lg:flex lg:gap-10">
+      <nav className="mb-8 lg:sticky lg:top-8 lg:mb-0 lg:h-fit lg:w-52 lg:shrink-0" aria-label="Contents">
+        <div className="mb-3 text-sm font-semibold text-slate-900">Opinion Elite Vendor API</div>
+        <ul className="space-y-1 text-sm">
+          {NAV.map(([id, label]) => (
+            <li key={id}>
+              <a href={`#${id}`} className="text-slate-600 hover:text-indigo-700">{label}</a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <main className="min-w-0 flex-1 space-y-8">
+        <header>
+          <h1 className="text-3xl font-bold text-slate-900">Vendor API – Integration Guide</h1>
+          <p className="mt-2 text-slate-600">
+            For sample suppliers working with Opinion Elite. Version 1 · Base URL <Code>{BASE}</Code>
+          </p>
+        </header>
+
+        <Section id="overview" title="Overview">
+          <p>
+            The Vendor API gives you a live, machine-readable feed of every project you can send respondents to, with
+            your payout per complete, targeting, quotas and the entry link. It is a read-only JSON API over HTTPS: you
+            poll it (or receive webhooks) and send traffic through the links it returns.
+          </p>
+          <ul className="list-disc space-y-1 pl-6">
+            <li>
+              <b>Regular projects</b> – individual studies we publish to API vendors, each with its own survey link,
+              pre-screener targeting and open quotas.
+            </li>
+            <li>
+              <b>Router projects</b> – an always-on pool of surveys in the US, UK, Canada, India and Brazil. You send
+              respondents to one <b>router link per country</b>; the router asks a few short profiling questions and
+              places each respondent in the best-matching survey. Client and survey names are masked.
+            </li>
+          </ul>
+          <p>All responses are JSON (UTF-8). Times are ISO 8601 in UTC. Money is in USD unless a project says otherwise.</p>
+        </Section>
+
+        <Section id="account" title="Your account">
+          <Table
+            head={["Item", "Details"]}
+            rows={[
+              ["Supplier ID", <>Identifies your company in our links and reports (format <Code>S10xx</Code>). Already built into every link the API returns.</>],
+              ["API key", <>Starts with <Code>oev_</Code>. Sent to you separately, once, by a secure channel.</>],
+              ["Payout", <>The <Code>cpi</Code> field on each project is your payout per approved complete, under your agreement with us.</>],
+              ["Currency", "USD"],
+            ]}
+          />
+          <p>
+            Treat your API key like a password: keep it on your servers, never in a browser, app or survey link. We store
+            only a fingerprint of it and cannot show it again. If it is lost or exposed, ask us for a new one and we
+            switch the old one off straight away.
+          </p>
+        </Section>
+
+        <Section id="auth" title="Authentication">
+          <p>
+            Send your key in the <Code>X-Api-Key</Code> header on every request. There is no login step and no token to
+            refresh.
+          </p>
+          <Pre>{`curl -H "X-Api-Key: oev_your_key_here" \\\n  ${BASE}/projects`}</Pre>
+          <Table
+            head={["HTTP status", "Meaning", "What to do"]}
+            rows={[
+              ["200", "OK", "Read the JSON body"],
+              ["400", <>A parameter is missing or invalid (for example <Code>since</Code>)</>, <>Fix the request; the <Code>error</Code> field says what is wrong</>],
+              ["401", "Key missing, wrong or switched off", "Check the header name and key; contact us if it persists"],
+              ["404", "Project not found for your account", "It was never published to you, or the ID is wrong"],
+              ["500", "Error on our side", "Retry after a minute; contact us if it repeats"],
+            ]}
+          />
+          <p>Every error body has the shape <Code>{`{"error": "message"}`}</Code>.</p>
+        </Section>
+
+        <Section id="endpoints" title="Endpoints">
+          <Table
+            head={["Method and path", "Returns"]}
+            rows={[
+              [<Code key="a">GET /projects</Code>, <>All projects live for you now. Add <Code>?type=regular</Code> or <Code>?type=router</Code> for one kind</>],
+              [<Code key="b">{"GET /projects/{projectId}"}</Code>, "One project, including when it is paused or closed"],
+              [<Code key="c">{"GET /changes?since={ISO time}"}</Code>, "Projects published, updated, paused or closed since that time (up to 7 days back)"],
+              [<Code key="d">GET /router-links</Code>, "One router link per country that has live surveys"],
+              [<Code key="e">{"GET /reconciliation?since={ISO time}"}</Code>, "Your completes approved or rejected since that time (up to 7 days back)"],
+            ]}
+          />
+          <h3 className="pt-2 font-semibold text-slate-900">GET /projects</h3>
+          <Pre>{`curl -H "X-Api-Key: oev_your_key_here" \\\n  "${BASE}/projects?type=regular"`}</Pre>
+          <Pre>{PROJECT_EXAMPLE}</Pre>
+          <p>Values are an example; your feed carries real projects.</p>
+          <h3 className="pt-2 font-semibold text-slate-900">{"GET /projects/{projectId}"}</h3>
+          <p>Same object, wrapped as <Code>{`{"project": {…}}`}</Code>. Use it to re-check one project before sending more traffic.</p>
+          <h3 className="pt-2 font-semibold text-slate-900">GET /changes</h3>
+          <Pre>{`curl -H "X-Api-Key: oev_your_key_here" \\\n  "${BASE}/changes?since=2026-12-02T07:00:00Z"`}</Pre>
+          <Pre>{CHANGES_EXAMPLE}</Pre>
+          <p>Store <Code>until</Code> and pass it as the next <Code>since</Code>, so you never miss a change.</p>
+          <h3 className="pt-2 font-semibold text-slate-900">GET /router-links</h3>
+          <Pre>{LINKS_EXAMPLE}</Pre>
+          <h3 className="pt-2 font-semibold text-slate-900">GET /reconciliation</h3>
+          <Pre>{RECON_EXAMPLE}</Pre>
+          <p><Code>respondentId</Code> is always your own ID – the value you put in place of <Code>[identifier]</Code>.</p>
+        </Section>
+
+        <Section id="fields" title="Project fields">
+          <Table
+            head={["Field", "Type", "Meaning"]}
+            rows={[
+              [<Code key="1">projectId</Code>, "string", <>Our project ID (for example <Code>SR2934</Code>). Use it in reports and when you contact us</>],
+              [<Code key="2">type</Code>, "REGULAR | ROUTER", "Regular study, or a masked survey reached through the router"],
+              [<Code key="3">name</Code>, "string", <>Project name. Router projects show <Code>Survey SRxxxx</Code> only</>],
+              [<Code key="4">projectType</Code>, "string", "Single, Recontact, Router and similar"],
+              [<Code key="5">status</Code>, "LIVE | PAUSED | CLOSED", <>Send traffic only while <Code>LIVE</Code></>],
+              [<Code key="6">country</Code>, "string", <>ISO country code, for example <Code>US</Code></>],
+              [<Code key="7">language</Code>, "string", <>Language code, for example <Code>en</Code>, <Code>pt</Code></>],
+              [<Code key="8">ir</Code>, "number", "Expected incidence rate, %"],
+              [<Code key="9">loi</Code>, "number", "Expected length of interview, minutes"],
+              [<Code key="10">cpi</Code>, "number", <b key="b">Your payout per approved complete</b>],
+              [<Code key="11">clientCpi</Code>, "number", "Present only if your agreement includes it: the client CPI shown to you"],
+              [<Code key="12">currency</Code>, "string", <>Currency of the CPI fields, usually <Code>USD</Code></>],
+              [<Code key="13">nRequired</Code>, "number", "Completes still needed"],
+              [<Code key="14">completes</Code>, "number", "Completes so far, all suppliers"],
+              [<Code key="15">devices</Code>, "object", <><Code>desktop</Code>, <Code>mobile</Code>, <Code>tablet</Code>: true when that device is allowed</>],
+              [<Code key="16">surveyLink</Code>, "string | null", <>Entry link with <Code>[identifier]</Code> to replace; <Code>null</Code> when not live</>],
+              [<Code key="17">targeting</Code>, "array", "Who qualifies: each item is a question and the answers that qualify"],
+              [<Code key="18">quotas</Code>, "array", <>Open quotas: <Code>name</Code>, <Code>question</Code>, <Code>target</Code>, <Code>completes</Code>, <Code>remaining</Code></>],
+              [<Code key="19">b2b</Code>, "boolean", "Router projects only: true when the survey targets working professionals"],
+              [<Code key="20">updatedAt</Code>, "string", "Last change to this project"],
+            ]}
+          />
+          <p>Fields may be added over time; ignore any you do not use. Existing fields will not change meaning without notice.</p>
+        </Section>
+
+        <Section id="respondents" title="Sending respondents">
+          <ol className="list-decimal space-y-1 pl-6">
+            <li>You send the respondent to an entry link with your own respondent ID in place of <Code>[identifier]</Code>.</li>
+            <li>We screen them: the project&apos;s pre-screener, or the router&apos;s profiling questions.</li>
+            <li>Qualified respondents take the survey; anyone who does not qualify comes straight back to you as a terminate.</li>
+            <li>We record the outcome and redirect the respondent to your matching URL, with your ID filled in.</li>
+            <li>Later, the client approves or rejects each complete (see Reconciliation).</li>
+          </ol>
+          <p>
+            <b>Entry links.</b> Use letters, digits, <Code>-</Code> and <Code>_</Code> in your respondent IDs so they stay
+            safe in a URL, and keep the rest of the link exactly as returned.
+          </p>
+          <ul className="list-disc space-y-1 pl-6">
+            <li><b>Regular project:</b> use the project&apos;s <Code>surveyLink</Code>. One entry per respondent per project; a repeat entry with the same ID is blocked.</li>
+            <li>
+              <b>Router:</b> use the country link from <Code>/router-links</Code>. The respondent answers up to 13 short
+              questions and is placed in the best-matching live survey. <b>The same respondent can use the router link
+              again</b>: each time they are sent to a survey they have not tried yet.
+            </li>
+          </ul>
+          <p><b>Redirects back to you.</b> We need these five URLs from you before go-live, each with <Code>[identifier]</Code> where your respondent ID goes:</p>
+          <Table
+            head={["Outcome", "When", "Example"]}
+            rows={[
+              ["Complete", "Qualified and finished the survey", <Code key="1">https://yourpanel.example/complete?rid=[identifier]</Code>],
+              ["Terminate", "Screened out by us or by the client", <Code key="2">https://yourpanel.example/term?rid=[identifier]</Code>],
+              ["Over quota", "Their quota or the survey was full", <Code key="3">https://yourpanel.example/oq?rid=[identifier]</Code>],
+              ["Quality terminate", "Failed a quality or fraud check", <Code key="4">https://yourpanel.example/qt?rid=[identifier]</Code>],
+              ["Survey closed", "The project closed before they entered", <Code key="5">https://yourpanel.example/closed?rid=[identifier]</Code>],
+            ]}
+          />
+        </Section>
+
+        <Section id="sync" title="Keeping in sync">
+          <p>
+            Poll <Code>/changes</Code> every 5 minutes and stop traffic to any project whose status is not <Code>LIVE</Code>.
+            That alone keeps you in step; webhooks are an optional faster signal.
+          </p>
+          <ol className="list-decimal space-y-1 pl-6">
+            <li>On start-up, load <Code>GET /projects</Code> and store each project by <Code>projectId</Code>.</li>
+            <li>Every 5 minutes, call <Code>{"GET /changes?since=<until from your last call>"}</Code> and apply each change.</li>
+            <li><Code>PAUSED</Code>, <Code>CLOSED</Code> or a <Code>surveyLink</Code> of <Code>null</Code> means <b>stop sending now</b>. <Code>LIVE</Code> again means you may resume.</li>
+            <li>Once a day, reload <Code>GET /projects</Code> in full to catch anything missed.</li>
+          </ol>
+          <p>Please poll no more often than once a minute per endpoint.</p>
+        </Section>
+
+        <Section id="webhooks" title="Webhooks (optional)">
+          <p>
+            Give us an HTTPS URL and we POST an event to it the moment something changes on a regular project or a
+            reconciliation finishes. You also get a webhook secret to check each call came from us.
+          </p>
+          <Table
+            head={["Event", "Sent when"]}
+            rows={[
+              [<Code key="1">project.published</Code>, "A regular project is made available to API vendors"],
+              [<Code key="2">project.unpublished</Code>, "A regular project is taken off the API feed"],
+              [<Code key="3">project.paused</Code>, "A regular project is paused"],
+              [<Code key="4">project.resumed</Code>, "A paused regular project is live again"],
+              [<Code key="5">project.closed</Code>, "A regular project is closed"],
+              [<Code key="6">reconciliation.completed</Code>, "The client approved or rejected your completes"],
+            ]}
+          />
+          <Pre>{WEBHOOK_EXAMPLE}</Pre>
+          <p>
+            For <Code>reconciliation.completed</Code>, <Code>data</Code> holds <Code>approved</Code> and <Code>rejected</Code> lists
+            of <Code>{`{ "respondentId", "projectId" }`}</Code>.
+          </p>
+          <p>
+            <b>Verify the signature.</b> Each call carries <Code>{"X-OE-Signature: sha256=<hex>"}</Code>, the HMAC-SHA256 of
+            the raw request body with your webhook secret:
+          </p>
+          <Pre>{VERIFY_EXAMPLE}</Pre>
+          <p>
+            Reply with any 2xx status within 5 seconds. Each webhook is tried once and not retried, and router-project
+            changes are not sent as webhooks – so keep polling <Code>/changes</Code> as your source of truth.
+          </p>
+        </Section>
+
+        <Section id="recon" title="Reconciliation and invoicing">
+          <p>
+            You are paid for completes the client <b>approves</b>; rejected completes are not paid. After the client
+            reviews a project&apos;s data we mark each of your completes <Code>APPROVED</Code> or <Code>REJECTED</Code>, and
+            you see the result through <Code>GET /reconciliation</Code> (and the webhook, if you use one).
+          </p>
+          <ul className="list-disc space-y-1 pl-6">
+            <li>Match results to your records by <Code>respondentId</Code> (your ID) and <Code>projectId</Code>.</li>
+            <li>Invoice approved completes at the <Code>cpi</Code> shown for that project when the respondent completed.</li>
+            <li>Pull <Code>/reconciliation</Code> at least weekly; each call looks back up to 7 days, so store the time of each pull.</li>
+            <li>To dispute a rejection, send us the <Code>projectId</Code> and <Code>respondentId</Code> values; the dispute window follows your agreement with us.</li>
+          </ul>
+        </Section>
+
+        <Section id="golive" title="Go-live checklist">
+          <p className="font-semibold text-slate-900">What we need from you</p>
+          <ul className="list-disc space-y-1 pl-6">
+            <li>The five redirect URLs (complete, terminate, over quota, quality terminate, survey closed)</li>
+            <li>A technical contact name and email</li>
+            <li>Your webhook URL, if you want webhooks</li>
+            <li>The countries you plan to send to</li>
+          </ul>
+          <p className="font-semibold text-slate-900">What we send you</p>
+          <ul className="list-disc space-y-1 pl-6">
+            <li>Your supplier ID and API key (separately)</li>
+            <li>Your webhook secret, if you use webhooks</li>
+          </ul>
+          <p className="font-semibold text-slate-900">Testing together</p>
+          <ul className="list-disc space-y-1 pl-6">
+            <li>Call <Code>GET /projects</Code> with your key and get a 200 response</li>
+            <li>Open a router link with a test ID and check you land back on your redirect URL with the same ID</li>
+            <li>Confirm your system stops traffic when <Code>/changes</Code> reports <Code>PAUSED</Code> or <Code>CLOSED</Code></li>
+            <li>Agree a start date and daily volume per country</li>
+          </ul>
+          <p>Questions about this integration: contact your Opinion Elite account manager.</p>
+        </Section>
+
+        <footer className="border-t border-slate-200 pt-6 text-xs text-slate-500">© Opinion Elite · Vendor API v1</footer>
+      </main>
+    </div>
+  );
+}
