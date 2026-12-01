@@ -1,0 +1,1 @@
+ALTER TABLE "Project" ADD COLUMN IF NOT EXISTS "vendorCpiOverride" DECIMAL(10,2);
