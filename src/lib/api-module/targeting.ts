@@ -9,6 +9,7 @@ import type {
   TolunaQuota,
   TolunaSurvey,
 } from "@/lib/providers/toluna";
+import { TOLUNA_AGE_ANSWER_MAP } from "@/lib/providers/toluna";
 
 export type TargetingCondition = {
   questionId: string;
@@ -71,7 +72,11 @@ export function buildTolunaTargetingRules(
               (questionId ? `Question ${questionId}` : "Targeting");
 
         const answerLabels = answerIds
-          .map((id) => refBundle?.answersById.get(id) || "")
+          .map(
+            (id) =>
+              refBundle?.answersById.get(id) ||
+              (questionId === TOLUNA_AGE_QUESTION_ID ? TOLUNA_AGE_ANSWER_MAP[id] || "" : "")
+          )
           .filter(Boolean);
 
         if (!questionId && answerIds.length === 0 && answerValues.length === 0) {
@@ -133,32 +138,36 @@ export function isB2BTargeting(rules: TargetingRules): boolean {
   return false;
 }
 
-/** Simple label/value list for screens (one line per targeted question). */
+/** Simple label/value list for screens: one line per targeted question, answers merged. */
 export function summarizeTargeting(
   rules: TargetingRules
 ): Array<{ label: string; value: string }> {
-  const out: Array<{ label: string; value: string }> = [];
-  const seen = new Set<string>();
+  const byLabel = new Map<string, string[]>();
 
   for (const layer of rules.layers) {
     for (const sub of layer.subQuotas) {
       for (const c of sub.conditions) {
-        const value =
+        const values =
           c.answerValues.length > 0
-            ? c.answerValues.join(", ")
+            ? c.answerValues
             : c.answerLabels.length > 0
-            ? c.answerLabels.join(", ")
-            : c.answerIds.join(", ");
-        if (!value) continue;
-        const key = `${c.label}::${value}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        out.push({ label: c.label, value });
+            ? c.answerLabels
+            : c.answerIds;
+        if (values.length === 0) continue;
+        const list = byLabel.get(c.label) ?? [];
+        for (const v of values) if (!list.includes(v)) list.push(v);
+        byLabel.set(c.label, list);
       }
     }
   }
 
-  return out;
+  return Array.from(byLabel.entries()).map(([label, values]) => {
+    // keep age bands in order (18-24, 25-29, ...)
+    const sorted = /^age$/i.test(label)
+      ? [...values].sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0))
+      : values;
+    return { label, value: sorted.join(", ") };
+  });
 }
 
 export type DeviceFlags = {
