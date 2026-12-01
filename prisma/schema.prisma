@@ -154,6 +154,8 @@ model Project {
   /// Vendor API: share this (regular) project with API vendors
   vendorApiEnabled   Boolean   @default(false)
   vendorApiChangedAt DateTime?
+  /// fixed CPI for API vendors on this project (overrides their % rule); null = use the rule
+  vendorCpiOverride  Decimal?  @db.Decimal(10, 2)
 }
 
 model ProjectQuota {

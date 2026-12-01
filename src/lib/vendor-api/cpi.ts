@@ -32,16 +32,24 @@ export async function loadVendorCpiSettings(prisma: PrismaClient): Promise<Vendo
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+/**
+ * `projectOverride`: a fixed vendor CPI typed on the project page. It replaces
+ * the vendor's % for that project; a shared client CPI is still shown as usual.
+ */
 export function vendorCpi(
   clientCpi: number,
   rule: VendorCpiRule,
-  settings: VendorCpiSettings
-): { cpi: number; shownClientCpi: number | null; payoutPct: number } {
+  settings: VendorCpiSettings,
+  projectOverride?: number | string | null | { toString(): string }
+): { cpi: number; shownClientCpi: number | null; payoutPct: number; overridden: boolean } {
   const real = Number(clientCpi) || 0;
   const payoutPct = rule.payoutPct != null ? Number(rule.payoutPct) : settings.defaultPayoutPct;
+  const fixed = projectOverride == null || String(projectOverride).trim() === "" ? null : Number(projectOverride);
+  const overridden = fixed != null && Number.isFinite(fixed) && fixed >= 0;
+
   if (rule.cpiMode === "SHARED") {
     const shown = r2((real * (Number(rule.shownClientCpiPct) || 0)) / 100);
-    return { cpi: r2((shown * payoutPct) / 100), shownClientCpi: shown, payoutPct };
+    return { cpi: overridden ? r2(fixed!) : r2((shown * payoutPct) / 100), shownClientCpi: shown, payoutPct, overridden };
   }
-  return { cpi: r2((real * payoutPct) / 100), shownClientCpi: null, payoutPct };
+  return { cpi: overridden ? r2(fixed!) : r2((real * payoutPct) / 100), shownClientCpi: null, payoutPct, overridden };
 }

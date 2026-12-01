@@ -83,7 +83,7 @@ export async function regularProjects(
     take: 500,
     select: {
       id: true, code: true, name: true, projectType: true, status: true, countryCode: true, languageCode: true,
-      ir: true, loi: true, sampleSize: true, projectCpi: true, currency: true, mobile: true, tablet: true,
+      ir: true, loi: true, sampleSize: true, projectCpi: true, vendorCpiOverride: true, currency: true, mobile: true, tablet: true,
       desktop: true, preScreen: true, quotasEnabled: true, vendorApiEnabled: true, updatedAt: true, vendorApiChangedAt: true,
     },
   });
@@ -145,7 +145,7 @@ export async function regularProjects(
       // per project, from this project's client CPI and the vendor's rule;
       // the real client CPI is never sent
       ...(() => {
-        const v = vendorCpi(Number(p.projectCpi) || 0, vendor, settings);
+        const v = vendorCpi(Number(p.projectCpi) || 0, vendor, settings, p.vendorCpiOverride);
         return v.shownClientCpi != null ? { cpi: v.cpi, clientCpi: v.shownClientCpi } : { cpi: v.cpi };
       })(),
       currency: p.currency || "USD",
@@ -199,7 +199,7 @@ export async function routerProjects(
       project: {
         select: {
           id: true, code: true, status: true, ir: true, loi: true, sampleSize: true, projectCpi: true,
-          mobile: true, tablet: true, desktop: true,
+          vendorCpiOverride: true, mobile: true, tablet: true, desktop: true,
         },
       },
     },
@@ -238,7 +238,7 @@ export async function routerProjects(
       ir: p.ir,
       loi: p.loi,
       ...(() => {
-        const v = vendorCpi(Number(p.projectCpi) || 0, vendor, settings);
+        const v = vendorCpi(Number(p.projectCpi) || 0, vendor, settings, p.vendorCpiOverride);
         return v.shownClientCpi != null ? { cpi: v.cpi, clientCpi: v.shownClientCpi } : { cpi: v.cpi };
       })(),
       currency: "USD",
