@@ -53,7 +53,18 @@ describe("API module targeting", () => {
       conditions: [{ questionId: "1001007", label: "Gender", answerLabels: ["Male"] }],
     });
     expect(rules.layers[0].subQuotas[1].open).toBe(false);
-    expect(summarizeTargeting(rules)[0]).toEqual({ label: "Gender", value: "Male" });
+    // answers for the same question are merged on one line
+    expect(summarizeTargeting(rules)).toEqual([{ label: "Gender", value: "Male, 2000247" }]);
+
+    // age codes are translated even without reference data, in order
+    const age = buildTolunaTargetingRules(
+      { Layers: [{ LayerName: "Age", SubQuotas: [
+        { QuestionsAndAnswers: [{ QuestionID: 1001538, AnswerIDs: [2006353] }] },
+        { QuestionsAndAnswers: [{ QuestionID: 1001538, AnswerIDs: [2006352] }] },
+      ] }] },
+      null
+    );
+    expect(summarizeTargeting(age)).toEqual([{ label: "Age", value: "18-24, 25-29" }]);
   });
 
   it("flags B2B only when targeting is employment related", () => {
