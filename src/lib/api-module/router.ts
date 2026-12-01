@@ -56,24 +56,44 @@ export type SlotDef = {
   shownTo: "all" | "employed";
   /** how to find the matching client (Toluna) question */
   fixedQuestionId?: string;
-  pattern?: RegExp;
+  /** tried in order; the first pattern that finds a question wins */
+  patterns?: RegExp[];
   exclude?: RegExp;
 };
+
+/** never use questions about someone else, or health/car/household look-alikes */
+const ALWAYS_EXCLUDE = /main salary|care provider|member - |child|parent|partner|spouse|car |vehicle|household decision|\bhh\b|mobile phone|financial decision/i;
 
 export const ROUTER_SLOTS: SlotDef[] = [
   { slot: 1, key: "age", label: "Age", shownTo: "all", fixedQuestionId: TOLUNA_AGE_QID },
   { slot: 2, key: "gender", label: "Gender", shownTo: "all", fixedQuestionId: TOLUNA_GENDER_QID },
-  { slot: 3, key: "region", label: "Region", shownTo: "all", pattern: /\bregion\b|census division|nuts/i, exclude: /sub.?region|work/i },
-  { slot: 4, key: "state", label: "State", shownTo: "all", pattern: /\bstate\b|province|county|\bdma\b/i, exclude: /employ|marital|status/i },
-  { slot: 5, key: "education", label: "Education", shownTo: "all", pattern: /educat/i, exclude: /child|parent/i },
-  { slot: 6, key: "income", label: "Income", shownTo: "all", pattern: /income/i, exclude: /personal income currency/i },
-  { slot: 7, key: "ethnicity", label: "Ethnicity", shownTo: "all", pattern: /ethnic|race|hispanic|origin/i },
-  { slot: 8, key: "employment", label: "Employment status", shownTo: "all", pattern: /employment|employ.*status|work.*status/i, exclude: /company|organi[sz]ation size|number of employees|self/i },
-  { slot: 9, key: "job_title", label: "Job title", shownTo: "employed", pattern: /job ?title|job level|occupation|position|seniority|responsib/i },
-  { slot: 10, key: "industry", label: "Industry", shownTo: "employed", pattern: /industry|sector/i },
-  { slot: 11, key: "revenue", label: "Revenue", shownTo: "employed", pattern: /revenue|turnover|annual sales/i },
-  { slot: 12, key: "department", label: "Department", shownTo: "employed", pattern: /department|job function|business function/i },
-  { slot: 13, key: "decision_maker", label: "Decision maker in department", shownTo: "employed", pattern: /decision|purchas|influence|authority/i },
+  { slot: 3, key: "region", label: "Region", shownTo: "all",
+    patterns: [/^macro regions?$/i, /^regions?$/i, /\bregions?\b|nuts/i, /^divisions?$/i],
+    exclude: /sub.?region|work|health|medical/i },
+  { slot: 4, key: "state", label: "State", shownTo: "all",
+    patterns: [/^states?$/i, /^provinces?$/i, /\bstates?\b|provinces?|count(y|ies)/i],
+    exclude: /employ|marital|status|united states/i },
+  { slot: 5, key: "education", label: "Education", shownTo: "all",
+    patterns: [/^education( level)?$/i, /educat/i] },
+  { slot: 6, key: "income", label: "Income", shownTo: "all",
+    patterns: [/annual household income/i, /household income/i, /income/i],
+    exclude: /currency/i },
+  { slot: 7, key: "ethnicity", label: "Ethnicity", shownTo: "all",
+    patterns: [/^ethnicity$/i, /^race and ethnicity$/i, /^race$/i, /ethnic|race/i],
+    exclude: /heritage|accultur|dominance|language/i },
+  { slot: 8, key: "employment", label: "Employment status", shownTo: "all",
+    patterns: [/^employment status$/i, /employment|work.*status/i],
+    exclude: /company|employees|position|self/i },
+  { slot: 9, key: "job_title", label: "Job title", shownTo: "employed",
+    patterns: [/^employment position$/i, /^work position$/i, /job ?title|job level|seniority|position/i] },
+  { slot: 10, key: "industry", label: "Industry", shownTo: "employed",
+    patterns: [/^company industry$/i, /industry|sector/i] },
+  { slot: 11, key: "revenue", label: "Revenue", shownTo: "employed",
+    patterns: [/company .*revenue/i, /revenue|turnover/i] },
+  { slot: 12, key: "department", label: "Department", shownTo: "employed",
+    patterns: [/^work department$/i, /department|job function/i] },
+  { slot: 13, key: "decision_maker", label: "Decision maker in department", shownTo: "employed",
+    patterns: [/^decision making authority areas$/i, /decision making authority|b2b decision|purchasing authority|it decision/i] },
 ];
 
 export type RouterOption = { id: string; label: string };
@@ -109,7 +129,7 @@ function rowOptions(r: RefQuestionAnswerRow): RouterOption[] {
 }
 
 /** Toluna questions where a person can pick several answers. */
-const MULTI_PATTERN = /decision|purchas|influence|select all|ethnic|race/i;
+const MULTI_PATTERN = /decision making|authority|influence|select all/i;
 
 /**
  * Builds the 13 router questions for one country from Toluna's reference
@@ -145,11 +165,17 @@ export function buildRouterQuestions(
     const pinned = overrides[def.key];
     if (pinned) row = byId.get(String(pinned));
     if (!row && def.fixedQuestionId) row = byId.get(def.fixedQuestionId);
-    if (!row && def.pattern) {
+    for (const pattern of def.patterns ?? []) {
+      if (row) break;
       row = usable.find((r) => {
         const id = String(r.TranslatedQuestion!.QuestionID);
-        const name = rowName(r);
-        return !used.has(id) && def.pattern!.test(name) && !(def.exclude && def.exclude.test(name));
+        const name = r.InternalName || r.TranslatedQuestion?.DisplayNameTranslation || "";
+        return (
+          !used.has(id) &&
+          pattern.test(name) &&
+          !ALWAYS_EXCLUDE.test(name) &&
+          !(def.exclude && def.exclude.test(name))
+        );
       });
     }
 
