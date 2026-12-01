@@ -60,7 +60,10 @@ export async function GET(req: Request) {
         tabletAllowed: true,
         desktopAllowed: true,
         project: {
-          select: { id: true, code: true, projectCpi: true, ir: true, loi: true, sampleSize: true },
+          select: {
+            id: true, code: true, projectCpi: true, ir: true, loi: true, sampleSize: true,
+            mobile: true, tablet: true, desktop: true,
+          },
         },
       },
     });
@@ -161,7 +164,8 @@ export async function GET(req: Request) {
         oq: life.oq,
         quality: life.quality,
         b2b: s.isB2B,
-        devices: [s.desktopAllowed && "Desktop", s.mobileAllowed && "Mobile", s.tabletAllowed && "Tablet"].filter(Boolean).join(", "),
+        // the project's own device settings are what the router uses
+        devices: [p.desktop && "Desktop", p.mobile && "Mobile", p.tablet && "Tablet"].filter(Boolean).join(", ") || "None",
         targeting: targeting.map((t) => `${t.label}: ${t.value}`).join(" · "),
       };
     });
