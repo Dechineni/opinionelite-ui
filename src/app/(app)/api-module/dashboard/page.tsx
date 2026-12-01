@@ -99,12 +99,12 @@ function ApiDashboardInner() {
       let seen = 0;
       try {
         for (let i = 0; i < 50; i++) {
-          const r = await fetch("/api/api-module/sync", {
+          const r: Response = await fetch("/api/api-module/sync", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ clientId: job.clientId, countryCode: job.countryCode, runId }),
           });
-          const j = await r.json().catch(() => ({}));
+          const j: any = await r.json().catch(() => ({}));
           if (j?.error) throw new Error(j.detail || j.error);
           runId = j.runId;
           created += j.created || 0;
