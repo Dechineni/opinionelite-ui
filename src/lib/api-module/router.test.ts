@@ -101,4 +101,30 @@ describe("router matching", () => {
     expect(qs[9]).toMatchObject({ slotKey: "industry", shownTo: "employed", available: true });
     expect(qs[6]).toMatchObject({ slotKey: "ethnicity", available: false });
   });
+
+  it("prefers the right Toluna questions and skips look-alikes", () => {
+    const row = (id: number, name: string) => ({
+      InternalName: name,
+      TranslatedQuestion: { QuestionID: id, DisplayNameTranslation: name },
+      TranslatedAnswers: [{ AnswerID: id * 10, Translation: "x" }],
+    });
+    const qs = buildRouterQuestions([
+      row(1, "Online shopping P12M frequency"),
+      row(2, "Position of main salary earner if not you"),
+      row(3, "Employment position"),
+      row(4, "Hispanic Acculturation"),
+      row(5, "Ethnicity"),
+      row(6, "Monthly net income - Member"),
+      row(7, "Annual Household Income"),
+      row(8, "Car purchasing decision maker"),
+      row(9, "Decision making authority areas"),
+      row(10, "Macro Regions"),
+      row(11, "States"),
+      row(12, "Employment status"),
+    ]);
+    const by = Object.fromEntries(qs.map((q) => [q.slotKey, q.providerQuestionId]));
+    expect(by).toMatchObject({
+      region: "10", state: "11", income: "7", ethnicity: "5", employment: "12", job_title: "3", decision_maker: "9",
+    });
+  });
 });
