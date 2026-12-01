@@ -50,27 +50,27 @@ export type TolunaClientConfig = {
   panelGuidPtBr?: string | null;
 };
 
-type TolunaQuestionAnswerRef = {
+export type TolunaQuestionAnswerRef = {
   QuestionID?: number;
   AnswerIDs?: number[];
   AnswerValues?: string[];
   IsRoutable?: boolean;
 };
 
-type TolunaSubQuota = {
+export type TolunaSubQuota = {
   SubQuotaID?: number;
   CurrentCompletes?: number;
   MaxTargetCompletes?: number;
   QuestionsAndAnswers?: TolunaQuestionAnswerRef[];
 };
 
-type TolunaLayer = {
+export type TolunaLayer = {
   LayerID?: number;
   LayerName?: string;
   SubQuotas?: TolunaSubQuota[];
 };
 
-type TolunaQuota = {
+export type TolunaQuota = {
   QuotaID?: number;
   EstimatedCompletesRemaining?: number;
   CompletesRequired?: number;
@@ -81,8 +81,11 @@ type TolunaPrice = {
   Amount?: number;
 };
 
-type TolunaSurvey = {
+export type TolunaSurvey = {
   SurveyID?: number;
+  IsMobileAllowed?: boolean;
+  IsNonMobileAllowed?: boolean;
+  IsTabletAllowed?: boolean;
   SurveyName?: string;
   WaveID?: number;
   LOI?: number;
@@ -91,7 +94,7 @@ type TolunaSurvey = {
   Quotas?: TolunaQuota[];
 };
 
-type TolunaGetQuotasResponse = {
+export type TolunaGetQuotasResponse = {
   Surveys?: TolunaSurvey[];
   Result?: string;
   ResultCode?: number;
@@ -144,12 +147,12 @@ type RefQuestionAnswerRow = {
   }> | null;
 };
 
-type RefBundle = {
+export type RefBundle = {
   questionsById: Map<string, string>;
   answersById: Map<string, string>;
 };
 
-function resolveTolunaPanelGuid(
+export function resolveTolunaPanelGuid(
   countryCode: string,
   client: Pick<TolunaClientConfig, "panelGuidEnUs" | "panelGuidEnCa" | "panelGuidEnIn" | "panelGuidEnGb" | "panelGuidPtBr">
 ) {
@@ -206,7 +209,7 @@ function formatMoney(value: unknown) {
   return Number.isFinite(n) ? n.toFixed(2) : "";
 }
 
-const TOLUNA_AGE_ANSWER_MAP: Record<string, string> = {
+export const TOLUNA_AGE_ANSWER_MAP: Record<string, string> = {
   "2006352": "18-24",
   "2006353": "25-29",
   "2006354": "30-34",
@@ -308,7 +311,7 @@ export async function fetchTolunaQuotas(args: {
   })) as TolunaGetQuotasResponse;
 }
 
-async function fetchTolunaReferenceBundle(args: {
+export async function fetchTolunaReferenceBundle(args: {
   client: TolunaClientConfig;
   countryCode: string;
 }): Promise<RefBundle | null> {

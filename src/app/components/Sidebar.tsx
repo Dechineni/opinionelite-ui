@@ -12,7 +12,8 @@ import {
   ChevronDown,
   Menu,
   UserCog,
-  LifeBuoy
+  LifeBuoy,
+  Plug,
 } from "lucide-react";
 
 export type Role = "admin" | "manager";
@@ -112,6 +113,17 @@ function buildMenu(role: Role): RootItem[] {
       ],
     });
   }
+
+  // API module — placed after User in the menu
+  base.push({
+    key: "api-module",
+    label: "API",
+    icon: Plug,
+    children: [
+      { key: "api-dashboard", label: "API Dashboard", href: "/api-module/dashboard" },
+      { key: "api-projects", label: "API Projects", href: "/api-module/projects" },
+    ],
+  });
 
   return base;
 }

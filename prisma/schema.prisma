@@ -455,15 +455,49 @@ model ApiSurveySelection {
   projectId String?  @unique
   project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
 
+  /// API module (auto sync) fields
+  /// true when the project was created by the automatic API sync (not by hand)
+  autoCreated    Boolean   @default(false)
+  /// true while the client API still lists this survey/quota
+  isLive         Boolean   @default(true)
+  /// B2B = targeting contains employment / job / industry / company criteria
+  isB2B          Boolean   @default(false)
+  /// structured targeting rules used by the router (JSON array of layers)
+  targetingRulesJson String?
+  mobileAllowed  Boolean   @default(true)
+  tabletAllowed  Boolean   @default(true)
+  desktopAllowed Boolean   @default(true)
+  lastSyncedAt   DateTime?
+  closedAt       DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([isLive])
   @@unique([clientId, countryCode, surveyCode, quotaId], map: "ApiSurveySelection_unique_selection")
   @@index([clientId])
   @@index([providerType])
   @@index([countryCode])
   @@index([surveyCode])
   @@index([quotaId])
+}
+
+/// One row per automatic API sync run (per client + country)
+model ApiSyncRun {
+  id          String    @id @default(cuid())
+  clientId    String
+  countryCode String
+  trigger     String    @default("manual")
+  status      String    @default("RUNNING")
+  surveysSeen Int       @default(0)
+  created     Int       @default(0)
+  updated     Int       @default(0)
+  closed      Int       @default(0)
+  error       String?
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+
+  @@index([clientId, countryCode, startedAt])
 }
 
 model RespondentLaunchProfile {
