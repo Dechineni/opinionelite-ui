@@ -150,6 +150,10 @@ model Project {
   sentryRespondentResults      SentryRespondentResult[]
 
   supplierEntries SupplierEntry[]
+
+  /// Vendor API: share this (regular) project with API vendors
+  vendorApiEnabled   Boolean   @default(false)
+  vendorApiChangedAt DateTime?
 }
 
 model ProjectQuota {
@@ -583,6 +587,41 @@ model RouterSession {
   @@index([projectId, routedAt])
   @@index([locale, createdAt])
   @@index([rid])
+}
+
+/// Vendor API access: one key per vendor (Supplier). Only a hash of the key is stored.
+model VendorApiAccess {
+  id             String    @id @default(cuid())
+  supplierId     String    @unique
+  keyHash        String    @unique
+  keyPrefix      String
+  enabled        Boolean   @default(true)
+  /// see regular projects switched on for vendors
+  regularEnabled Boolean   @default(true)
+  /// see client API projects (masked) through the router
+  routerEnabled  Boolean   @default(true)
+  webhookUrl     String?
+  webhookSecret  String?
+  lastUsedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+/// Notifications sent to vendors (webhook log)
+model VendorEvent {
+  id          String    @id @default(cuid())
+  supplierId  String
+  type        String // project.published, project.paused, project.resumed, project.closed, project.unpublished, reconciliation.completed
+  projectCode String?
+  payloadJson String
+  status      String    @default("PENDING") // PENDING, SENT, FAILED, NO_WEBHOOK
+  attempts    Int       @default(0)
+  error       String?
+  createdAt   DateTime  @default(now())
+  sentAt      DateTime?
+
+  @@index([supplierId, createdAt])
+  @@index([status])
 }
 
 /// One row per automatic API sync run (per client + country)

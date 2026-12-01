@@ -1,0 +1,113 @@
+// FILE: src/app/api/api-module/vendor-api/route.ts
+//
+// GET   vendors with their Vendor API access, + recent notifications
+// POST  { action: "createKey", supplierId }            -> new key (shown once)
+//       { action: "save", supplierId, enabled, regularEnabled, routerEnabled, webhookUrl }
+
+export const runtime = "edge";
+export const preferredRegion = "auto";
+
+import { NextResponse } from "next/server";
+import { getPrisma } from "@/lib/prisma";
+import { isLoggedIn } from "@/lib/api-module/auth";
+import { newApiKey, newSecret, sha256Hex } from "@/lib/vendor-api/keys";
+
+export async function GET(req: Request) {
+  if (!isLoggedIn(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const prisma = getPrisma();
+    const [suppliers, access, routerSuppliers, published, events] = await Promise.all([
+      prisma.supplier.findMany({ orderBy: { name: "asc" }, select: { id: true, code: true, name: true, api: true } }),
+      prisma.vendorApiAccess.findMany(),
+      prisma.routerSupplier.findMany({ select: { supplierId: true, enabled: true } }),
+      prisma.project.count({ where: { vendorApiEnabled: true, status: "ACTIVE" } }),
+      prisma.vendorEvent.findMany({ orderBy: { createdAt: "desc" }, take: 30 }),
+    ]);
+    const accessBy = new Map(access.map((a) => [a.supplierId, a]));
+    const routerBy = new Map(routerSuppliers.map((r) => [r.supplierId, r.enabled]));
+    const nameBy = new Map(suppliers.map((s) => [s.id, s.name]));
+
+    const vendors = suppliers.map((s) => {
+      const a = accessBy.get(s.id);
+      return {
+        supplierId: s.id,
+        code: s.code,
+        name: s.name,
+        apiVendor: s.api,
+        hasKey: !!a,
+        keyPrefix: a?.keyPrefix ?? null,
+        enabled: a?.enabled ?? false,
+        regularEnabled: a?.regularEnabled ?? true,
+        routerEnabled: a?.routerEnabled ?? true,
+        routerSupplier: routerBy.has(s.id) ? (routerBy.get(s.id) ? "on" : "off") : "none",
+        webhookUrl: a?.webhookUrl ?? "",
+        hasWebhookSecret: !!a?.webhookSecret,
+        lastUsedAt: a?.lastUsedAt ?? null,
+      };
+    });
+
+    return NextResponse.json({
+      vendors,
+      publishedRegularProjects: published,
+      origin: new URL(req.url).origin,
+      events: events.map((e) => ({
+        id: e.id,
+        vendor: nameBy.get(e.supplierId) ?? e.supplierId,
+        type: e.type,
+        projectCode: e.projectCode,
+        status: e.status,
+        error: e.error,
+        createdAt: e.createdAt,
+      })),
+    });
+  } catch (err: any) {
+    return NextResponse.json({ error: "Failed to load vendor API", detail: String(err?.message ?? err) }, { status: 500 });
+  }
+}
+
+export async function POST(req: Request) {
+  if (!isLoggedIn(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const prisma = getPrisma();
+    const b = await req.json().catch(() => ({} as any));
+    const supplierId = String(b?.supplierId || "").trim();
+    const supplier = await prisma.supplier.findUnique({ where: { id: supplierId }, select: { id: true } });
+    if (!supplier) return NextResponse.json({ error: "Vendor not found" }, { status: 404 });
+
+    if (b.action === "createKey") {
+      const key = newApiKey();
+      const keyHash = await sha256Hex(key);
+      const keyPrefix = key.slice(0, 10);
+      const existing = await prisma.vendorApiAccess.findUnique({ where: { supplierId } });
+      const webhookSecret = existing?.webhookSecret || newSecret();
+      if (existing) {
+        await prisma.vendorApiAccess.update({ where: { supplierId }, data: { keyHash, keyPrefix, enabled: true } });
+      } else {
+        await prisma.vendorApiAccess.create({ data: { supplierId, keyHash, keyPrefix, webhookSecret } });
+      }
+      // mark the vendor as an API vendor in the vendor list
+      await prisma.supplier.update({ where: { id: supplierId }, data: { api: true } });
+      return NextResponse.json({ ok: true, apiKey: key, webhookSecret, replaced: !!existing });
+    }
+
+    const access = await prisma.vendorApiAccess.findUnique({ where: { supplierId } });
+    if (!access) return NextResponse.json({ error: "Create an API key for this vendor first" }, { status: 400 });
+
+    const webhookUrl = String(b.webhookUrl ?? "").trim();
+    if (webhookUrl && !/^https:\/\//i.test(webhookUrl)) {
+      return NextResponse.json({ error: "Webhook URL must start with https://" }, { status: 400 });
+    }
+    await prisma.vendorApiAccess.update({
+      where: { supplierId },
+      data: {
+        enabled: b.enabled !== false,
+        regularEnabled: b.regularEnabled !== false,
+        routerEnabled: b.routerEnabled !== false,
+        webhookUrl: webhookUrl || null,
+      },
+    });
+    return NextResponse.json({ ok: true });
+  } catch (err: any) {
+    return NextResponse.json({ error: "Failed to save vendor API settings", detail: String(err?.message ?? err) }, { status: 500 });
+  }
+}

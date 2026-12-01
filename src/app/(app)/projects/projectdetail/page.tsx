@@ -8,6 +8,7 @@ import SupplierMappingPanel from "./SupplierMappingPanel";
 import PrescreenPanel from "./PrescreenPanel";
 import SupplierMappedSummary from "./SupplierMappedSummary";
 import ProjectStatusControl from "./ProjectStatusControl";
+import VendorApiToggle from "./VendorApiToggle";
 import ProjectReportPanel from "./ProjectReportPanel";
 import QuotasPanel from "./QuotasPanel";
 import { getProjectTabs } from "@/lib/project-tabs";
@@ -41,7 +42,7 @@ export default async function ProjectDetail({
 
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    include: { client: true, group: true },
+    include: { client: true, group: true, apiSurveySelection: { select: { id: true } } },
   });
   if (!project) return notFound();
 
@@ -185,6 +186,9 @@ export default async function ProjectDetail({
             </Tab>
           </div>
 
+          {tab !== "prescreen" && !project.apiSurveySelection && (
+            <VendorApiToggle projectId={projectId} initialEnabled={project.vendorApiEnabled} />
+          )}
           {tab !== "prescreen" && (
             <ProjectStatusControl
               projectId={projectId}
