@@ -53,13 +53,46 @@ export async function POST(req: Request) {
       );
     }
 
+    const connection = await prisma.apiConnection.findUnique({
+      where: { clientId_type: { clientId: client.id, type: "toluna" } },
+    });
+    if (connection && !connection.enabled && hasSyncSecret(req)) {
+      return NextResponse.json({ clientId, countryCode, done: true, skipped: "connection off" });
+    }
+
     const result = await syncClientCountry({
       prisma,
       client,
       countryCode,
       runId,
       trigger: hasSyncSecret(req) ? "scheduled" : "manual",
+      autoLaunch: connection?.autoLaunch ?? true,
+      pauseMissing: connection?.pauseMissing ?? true,
     });
+
+    // remember the latest result on the connection (one line per country)
+    if (connection && result.done) {
+      const run = await prisma.apiSyncRun.findUnique({ where: { id: result.runId } });
+      const prev = (() => {
+        try {
+          return JSON.parse(connection.lastSyncSummary || "{}") as Record<string, string>;
+        } catch {
+          return {} as Record<string, string>;
+        }
+      })();
+      prev[countryCode] = result.error
+        ? `failed: ${result.error.slice(0, 200)}`
+        : `${result.surveysSeen} surveys in feed · ${run?.created ?? result.created} created · ${run?.updated ?? result.updated} updated · ${run?.closed ?? result.closed} paused`;
+      await prisma.apiConnection.update({
+        where: { id: connection.id },
+        data: {
+          lastSyncAt: new Date(),
+          lastSyncStatus: result.error ? "FAILED" : "OK",
+          lastSyncError: result.error ? result.error.slice(0, 1000) : null,
+          lastSyncSummary: JSON.stringify(prev),
+        },
+      });
+    }
 
     return NextResponse.json(result, { status: result.error ? 502 : 200 });
   } catch (err: any) {

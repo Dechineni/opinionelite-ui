@@ -1,4 +1,4 @@
-# Pulls live surveys from client APIs (Toluna) every 15 minutes and launches /
+# Pulls live surveys from client APIs (Toluna) every 5 minutes (each connection's own interval decides if it is due) and launches /
 # updates / closes the matching API projects.
 #
 # Needs two repository secrets (Settings → Secrets and variables → Actions):
@@ -13,7 +13,7 @@ name: API survey sync
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch: {}
 
 concurrency:
@@ -37,8 +37,9 @@ jobs:
           fi
           BASE="${BASE%/}"
 
-          clients=$(curl -fsS -H "x-sync-secret: $SECRET" "$BASE/api/api-module/clients")
-          jobs=$(echo "$clients" | jq -c '.items[] | {clientId: .id, name: .name, countries: .countries[]}')
+          # connections that are switched on and due (each has its own "check every N minutes")
+          due=$(curl -fsS -H "x-sync-secret: $SECRET" "$BASE/api/api-module/connections?jobs=1")
+          jobs=$(echo "$due" | jq -c '.jobs[] | {clientId: .clientId, name: .name, countries: .countryCode}')
 
           failed=0
           while IFS= read -r job; do

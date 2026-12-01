@@ -206,6 +206,10 @@ model SupplierEntry {
   finalSource  String?
   isBackfilled Boolean @default(false)
 
+  /// API module reconciliation of completes: APPROVED | REJECTED (null = pending)
+  reconStatus  String?
+  reconciledAt DateTime?
+
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, supplierCode, externalId], map: "SupplierEntry_unique_respondent")
@@ -480,6 +484,105 @@ model ApiSurveySelection {
   @@index([countryCode])
   @@index([surveyCode])
   @@index([quotaId])
+}
+
+/// API module: a client's supply API we pull surveys from (Toluna today).
+/// Credentials stay on the Client row; this holds the schedule and switches.
+model ApiConnection {
+  id             String    @id @default(cuid())
+  clientId       String
+  name           String
+  type           String    @default("toluna")
+  everyMinutes   Int       @default(10)
+  autoLaunch     Boolean   @default(true)
+  pauseMissing   Boolean   @default(true)
+  enabled        Boolean   @default(true)
+  lastSyncAt     DateTime?
+  lastSyncStatus String?
+  lastSyncSummary String?
+  lastSyncError  String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([clientId, type])
+}
+
+/// API module key/value settings (rate card, router options)
+model ApiSetting {
+  key       String   @id
+  valueJson String
+  updatedAt DateTime @updatedAt
+}
+
+/// A vendor that sends traffic to the router
+model RouterSupplier {
+  id                 String   @id @default(cuid())
+  supplierId         String   @unique
+  /// short key used in router links (&s=...)
+  linkKey            String   @unique
+  /// FIXED = $ per complete, PERCENT = % of client CPI
+  payoutType         String   @default("FIXED")
+  payoutValue        Decimal  @default(0) @db.Decimal(10, 2)
+  useVendorRedirects Boolean  @default(true)
+  completeUrl        String?
+  terminateUrl       String?
+  overQuotaUrl       String?
+  qualityTermUrl     String?
+  securityTermUrl    String?
+  enabled            Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+/// Router pre-screener: one row per country-language per router question (1..13)
+model RouterQuestion {
+  id                 String   @id @default(cuid())
+  locale             String // e.g. ENG-US
+  countryCode        String
+  slot               Int
+  slotKey            String // age, gender, region, state, education, income, ethnicity, employment, job_title, industry, revenue, department, decision_maker
+  providerQuestionId String?
+  providerName       String?
+  questionText       String?
+  /// "number" | "single" | "multi"
+  controlType        String   @default("single")
+  /// [{ id, label }]
+  optionsJson        String?
+  /// "all" | "employed"
+  shownTo            String   @default("all")
+  available          Boolean  @default(false)
+  updatedAt          DateTime @updatedAt
+
+  @@unique([locale, slot])
+  @@index([countryCode])
+}
+
+/// One respondent's pass through the router
+model RouterSession {
+  id               String    @id
+  routerSupplierId String
+  supplierCode     String
+  locale           String
+  countryCode      String
+  rid              String
+  isTest           Boolean   @default(false)
+  answersJson      String?
+  age              Int?
+  genderAnswerId   String?
+  employed         Boolean?
+  device           String?
+  ip               String?
+  userAgent        String?
+  status           String    @default("PRESCREEN") // PRESCREEN, ROUTED, NO_MATCH
+  matchLevel       String? // FULL, AGE_GENDER, AGE, CLOSEST
+  projectId        String?
+  createdAt        DateTime  @default(now())
+  routedAt         DateTime?
+
+  @@index([supplierCode, createdAt])
+  @@index([projectId, routedAt])
+  @@index([locale, createdAt])
+  @@index([rid])
 }
 
 /// One row per automatic API sync run (per client + country)

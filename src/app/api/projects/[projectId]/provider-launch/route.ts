@@ -198,8 +198,38 @@ export async function GET(
       panelGuidPtBr: project.client.panelGuidPtBr,
     } satisfies TolunaClientConfig;
 
+    // Router respondents: pass their router answers to the client profile too,
+    // so the client does not have to ask them again.
+    let extraAnswers: Array<{ QuestionID: number; AnswerID: number }> = [];
+    try {
+      const routed = await prisma.routerSession.findFirst({
+        where: {
+          projectId: project.id,
+          supplierCode: supplierId,
+          rid: externalId,
+          status: "ROUTED",
+        },
+        orderBy: { createdAt: "desc" },
+        select: { answersJson: true },
+      });
+      const provider = routed?.answersJson
+        ? (JSON.parse(routed.answersJson)?.__provider as Record<string, string[]> | undefined)
+        : undefined;
+      if (provider) {
+        extraAnswers = Object.entries(provider).flatMap(([qid, ids]) =>
+          (Array.isArray(ids) ? ids : []).map((aid) => ({
+            QuestionID: Number(qid),
+            AnswerID: Number(aid),
+          }))
+        );
+      }
+    } catch (e) {
+      console.error("router answers lookup failed:", e);
+    }
+
     await ensureTolunaMember({
       client,
+      extraAnswers,
       profile: {
         memberCode: externalId,
         birthDate,
