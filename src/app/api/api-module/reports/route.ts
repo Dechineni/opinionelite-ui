@@ -59,6 +59,7 @@ export async function GET(req: Request) {
             code: true,
             name: true,
             projectCpi: true,
+            vendorCpiOverride: true,
             countryCode: true,
             client: { select: { name: true } },
             apiSurveySelection: { select: { surveyCode: true } },
@@ -199,7 +200,8 @@ export async function GET(req: Request) {
               payoutPct: apiRule.payoutPct == null ? null : Number(apiRule.payoutPct),
               shownClientCpiPct: Number(apiRule.shownClientCpiPct),
             },
-            cpiSettings
+            cpiSettings,
+            c.project.vendorCpiOverride
           ).cpi || null
         : vendorPayout(rsBySupplier.get(sid), clientCpi) ?? (mapCpi.get(`${c.projectId}|${sid}`) || null);
 

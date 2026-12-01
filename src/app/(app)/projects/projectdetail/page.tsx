@@ -186,8 +186,13 @@ export default async function ProjectDetail({
             </Tab>
           </div>
 
-          {tab !== "prescreen" && !project.apiSurveySelection && (
-            <VendorApiToggle projectId={projectId} initialEnabled={project.vendorApiEnabled} />
+          {tab !== "prescreen" && (
+            <VendorApiToggle
+              projectId={projectId}
+              initialEnabled={project.vendorApiEnabled}
+              initialOverride={project.vendorCpiOverride == null ? null : Number(project.vendorCpiOverride)}
+              isApiProject={!!project.apiSurveySelection}
+            />
           )}
           {tab !== "prescreen" && (
             <ProjectStatusControl
