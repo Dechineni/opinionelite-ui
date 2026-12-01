@@ -1,5 +1,8 @@
 // FILE: src/lib/providers/toluna.ts
 
+import { TOLUNA_EXTRA_CULTURES, parsePanelGuids } from "./toluna-cultures";
+export { TOLUNA_EXTRA_CULTURES, parsePanelGuids };
+
 export type ProviderSurveyRow = {
   surveyCode: string;
   quotaId: string;
@@ -48,6 +51,8 @@ export type TolunaClientConfig = {
   panelGuidEnIn?: string | null;
   panelGuidEnGb: string | null;
   panelGuidPtBr?: string | null;
+  /** JSON map of extra countries -> panel GUID, e.g. {"AU":"…","DE":"…"} */
+  panelGuidsJson?: string | null;
 };
 
 export type TolunaQuestionAnswerRef = {
@@ -170,9 +175,23 @@ export type RefBundle = {
   answersById: Map<string, string>;
 };
 
+const BASE_CULTURE_LABEL: Record<string, string> = {
+  US: "EN-US",
+  CA: "EN-CA",
+  IN: "EN-IN",
+  GB: "EN-GB",
+  UK: "EN-GB",
+  BR: "PT-BR",
+};
+
+export function tolunaCultureLabel(countryCode: string) {
+  const cc = String(countryCode || "").trim().toUpperCase();
+  return BASE_CULTURE_LABEL[cc] || TOLUNA_EXTRA_CULTURES[cc]?.label || cc;
+}
+
 export function resolveTolunaPanelGuid(
   countryCode: string,
-  client: Pick<TolunaClientConfig, "panelGuidEnUs" | "panelGuidEnCa" | "panelGuidEnIn" | "panelGuidEnGb" | "panelGuidPtBr">
+  client: Pick<TolunaClientConfig, "panelGuidEnUs" | "panelGuidEnCa" | "panelGuidEnIn" | "panelGuidEnGb" | "panelGuidPtBr" | "panelGuidsJson">
 ) {
   const cc = String(countryCode || "").trim().toUpperCase();
 
@@ -182,17 +201,43 @@ export function resolveTolunaPanelGuid(
   if (cc === "GB" || cc === "UK") return client.panelGuidEnGb || "";
   if (cc === "BR") return client.panelGuidPtBr || "";
 
-  return "";
+  return parsePanelGuids(client.panelGuidsJson)[cc] || "";
 }
 
-function resolveTolunaCultureId(countryCode: string) {
+function missingPanelGuidMessage(countryCode: string) {
   const cc = String(countryCode || "").trim().toUpperCase();
-  if (cc === "US") return 1;
-  if (cc === "CA") return 2;
-  if (cc === "IN") return 18;
-  if (cc === "GB" || cc === "UK") return 5;
-  if (cc === "BR") return 21;
-  return null;
+  if (BASE_CULTURE_LABEL[cc] || TOLUNA_EXTRA_CULTURES[cc]) {
+    return `Toluna Panel GUID (${tolunaCultureLabel(cc)}) is missing for this client`;
+  }
+  return `Toluna panel mapping is not configured for country ${cc}`;
+}
+
+const STATIC_CULTURE_IDS: Record<string, number> = { US: 1, CA: 2, IN: 18, GB: 5, UK: 5, BR: 21 };
+
+/** Toluna culture id, from the fixed list or (for extra countries) the Cultures reference API. */
+let culturesCache: { at: number; byName: Map<string, number> } | null = null;
+
+async function resolveTolunaCultureId(client: TolunaClientConfig, countryCode: string): Promise<number | null> {
+  const cc = String(countryCode || "").trim().toUpperCase();
+  if (STATIC_CULTURE_IDS[cc]) return STATIC_CULTURE_IDS[cc];
+  const extra = TOLUNA_EXTRA_CULTURES[cc];
+  if (!extra || !client.refDataUrl || !client.partnerAuthKey) return null;
+
+  if (!culturesCache || Date.now() - culturesCache.at > 6 * 60 * 60 * 1000) {
+    const baseUrl = client.refDataUrl.replace(/\/+$/, "");
+    const rows = await fetchJson(`${baseUrl}/IPUtilityService/ReferenceData/Cultures`, {
+      method: "GET",
+      headers: { PARTNER_AUTH_KEY: client.partnerAuthKey, Accept: "application/json" },
+    });
+    const byName = new Map<string, number>();
+    for (const r of Array.isArray(rows) ? rows : []) {
+      const name = String(r?.Name ?? "").trim().toLowerCase();
+      const id = Number(r?.CultureID);
+      if (name && Number.isFinite(id)) byName.set(name, id);
+    }
+    culturesCache = { at: Date.now(), byName };
+  }
+  return culturesCache.byName.get(extra.culture) ?? null;
 }
 
 function normalizeTolunaGender(value: string): "Male" | "Female" {
@@ -301,17 +346,7 @@ export async function fetchTolunaQuotas(args: {
 
   if (!panelGuid) {
     throw new Error(
-      countryCode === "US"
-        ? "Toluna Panel GUID (EN-US) is missing for this client"
-      : countryCode === "CA"
-      ? "Toluna Panel GUID (EN-CA) is missing for this client"
-      : countryCode === "IN"
-      ? "Toluna Panel GUID (EN-IN) is missing for this client"
-      : countryCode === "GB" || countryCode === "UK"
-      ? "Toluna Panel GUID (EN-GB) is missing for this client"
-      : countryCode === "BR"
-      ? "Toluna Panel GUID (PT-BR) is missing for this client"
-      : `Toluna panel mapping is not configured for country ${countryCode}`
+      missingPanelGuidMessage(countryCode)
     );
   }
 
@@ -341,7 +376,7 @@ export async function fetchTolunaReferenceRows(args: {
     return null;
   }
 
-  const cultureId = resolveTolunaCultureId(countryCode);
+  const cultureId = await resolveTolunaCultureId(client, countryCode);
   if (!cultureId) {
     return null;
   }
@@ -720,17 +755,7 @@ export async function generateTolunaInvite(args: TolunaGenerateInviteArgs) {
 
   if (!panelGuid) {
     throw new Error(
-      cc === "US"
-        ? "Toluna Panel GUID (EN-US) is missing for this client"
-      : cc === "CA"
-      ? "Toluna Panel GUID (EN-CA) is missing for this client"
-      : cc === "IN"
-      ? "Toluna Panel GUID (EN-IN) is missing for this client"
-      : cc === "GB" || cc === "UK"
-      ? "Toluna Panel GUID (EN-GB) is missing for this client"
-      : cc === "BR"
-      ? "Toluna Panel GUID (PT-BR) is missing for this client"
-      : `Toluna panel mapping is not configured for country ${cc}`
+      missingPanelGuidMessage(cc)
     );
   }
 

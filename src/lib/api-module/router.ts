@@ -27,6 +27,11 @@ export const TOLUNA_LOCALES: Record<string, string> = {
   GB: "ENG-GB",
   IN: "ENG-IN",
   BR: "POR-BR",
+  AU: "ENG-AU",
+  ES: "SPA-ES",
+  MX: "SPA-MX",
+  FR: "FRA-FR",
+  DE: "DEU-DE",
 };
 
 export function localeToCountry(locale: string): string {

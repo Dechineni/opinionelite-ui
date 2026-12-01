@@ -19,8 +19,20 @@ type Q = {
 
 type Answers = Record<string, string | string[] | number>;
 
+/** Respondent-facing text, by the language part of the router locale (ENG-US -> ENG). */
+const TEXT = {
+  ENG: { age: "What is your age?", next: "Next →", wait: "Please wait…", loading: "Loading…", badAge: "Please enter a valid age.", choose: "Please choose an answer.", none: "Thank you. There is no survey for you right now.", broken: "This link is not working.", error: "Something went wrong." },
+  POR: { age: "Qual é a sua idade?", next: "Próximo →", wait: "Aguarde…", loading: "Carregando…", badAge: "Informe uma idade válida.", choose: "Escolha uma resposta.", none: "Obrigado. No momento não há pesquisa para você.", broken: "Este link não está funcionando.", error: "Algo deu errado." },
+  SPA: { age: "¿Cuál es tu edad?", next: "Siguiente →", wait: "Espera un momento…", loading: "Cargando…", badAge: "Introduce una edad válida.", choose: "Elige una respuesta.", none: "Gracias. En este momento no hay ninguna encuesta para ti.", broken: "Este enlace no funciona.", error: "Algo salió mal." },
+  FRA: { age: "Quel est votre âge ?", next: "Suivant →", wait: "Veuillez patienter…", loading: "Chargement…", badAge: "Veuillez saisir un âge valide.", choose: "Veuillez choisir une réponse.", none: "Merci. Aucune enquête ne vous correspond pour le moment.", broken: "Ce lien ne fonctionne pas.", error: "Une erreur s'est produite." },
+  DEU: { age: "Wie alt sind Sie?", next: "Weiter →", wait: "Bitte warten…", loading: "Wird geladen…", badAge: "Bitte geben Sie ein gültiges Alter ein.", choose: "Bitte wählen Sie eine Antwort.", none: "Vielen Dank. Derzeit gibt es keine Umfrage für Sie.", broken: "Dieser Link funktioniert nicht.", error: "Etwas ist schiefgelaufen." },
+} as const;
+type Lang = keyof typeof TEXT;
+
 function RouterInner() {
   const sp = useSearchParams();
+  const lang = (String(sp.get("l") || "").toUpperCase().slice(0, 3) as Lang);
+  const T = TEXT[lang] || TEXT.ENG;
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [questions, setQuestions] = useState<Q[]>([]);
   const [answers, setAnswers] = useState<Answers>({});
@@ -39,7 +51,7 @@ function RouterInner() {
     fetch(`/api/router/start?${qs.toString()}`, { cache: "no-store" })
       .then(async (r) => {
         const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j?.error || "This link is not working.");
+        if (!r.ok) throw new Error(j?.error || T.broken);
         setSessionId(j.sessionId);
         setQuestions(j.questions || []);
       })
@@ -59,7 +71,8 @@ function RouterInner() {
     () => questions.filter((q) => q.shownTo === "all" || employed === true),
     [questions, employed]
   );
-  const q = visible[index];
+  const q0 = visible[index];
+  const q = q0 && q0.slotKey === "age" ? { ...q0, text: T.age } : q0;
   const progress = visible.length ? Math.round((index / visible.length) * 100) : 0;
 
   useEffect(() => {
@@ -78,7 +91,7 @@ function RouterInner() {
         body: JSON.stringify({ sessionId, answers: all }),
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j?.error || "Something went wrong.");
+      if (!r.ok) throw new Error(j?.error || T.error);
       if (j.test) {
         setTestResult(j.result);
         return;
@@ -87,7 +100,7 @@ function RouterInner() {
         window.location.href = j.redirectUrl;
         return;
       }
-      setMessage("Thank you. There is no survey for you right now.");
+      setMessage(T.none);
     } catch (e: any) {
       setMessage(String(e.message || e));
     } finally {
@@ -101,12 +114,12 @@ function RouterInner() {
     if (q.controlType === "number") {
       const n = Number(value);
       if (!Number.isFinite(n) || n < 10 || n > 110) {
-        setMessage("Please enter a valid age.");
+        setMessage(T.badAge);
         return;
       }
       v = Math.round(n);
     } else if (q.controlType === "multi" ? (value as string[]).length === 0 : !value) {
-      setMessage("Please choose an answer.");
+      setMessage(T.choose);
       return;
     }
     setMessage(null);
@@ -140,7 +153,7 @@ function RouterInner() {
   }
 
   if (!sessionId || !q) {
-    return <Card>{message ? <p className="text-sm text-slate-700">{message}</p> : <p className="text-sm text-slate-500">Loading…</p>}</Card>;
+    return <Card>{message ? <p className="text-sm text-slate-700">{message}</p> : <p className="text-sm text-slate-500">{T.loading}</p>}</Card>;
   }
 
   return (
@@ -194,7 +207,7 @@ function RouterInner() {
         {message ? <p className="mt-3 text-sm text-red-600">{message}</p> : null}
 
         <button type="submit" disabled={busy} className="mt-5 w-full rounded-lg bg-indigo-800 px-4 py-3 font-semibold text-white hover:bg-indigo-900 disabled:opacity-60">
-          {busy ? "Please wait…" : "Next →"}
+          {busy ? T.wait : T.next}
         </button>
       </form>
     </div>
