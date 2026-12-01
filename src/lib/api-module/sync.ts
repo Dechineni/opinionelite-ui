@@ -33,7 +33,7 @@ import {
 /** Countries the Toluna integration supports (one panel GUID each). */
 export const TOLUNA_COUNTRIES = ["US", "CA", "GB", "IN", "BR"] as const;
 
-export const MIN_ROUTER_CPI = 0.5;
+export { MIN_ROUTER_CPI } from "./router";
 
 const DEFAULT_WRITE_BUDGET = 40;
 const PROJECT_DAYS = 30;
@@ -155,8 +155,14 @@ export async function syncClientCountry(args: {
   trigger?: string;
   runId?: string | null;
   writeBudget?: number;
+  /** create new projects live (true) or paused (false) */
+  autoLaunch?: boolean;
+  /** pause projects that disappear from the client's list */
+  pauseMissing?: boolean;
 }): Promise<SyncResult> {
   const { prisma, client } = args;
+  const autoLaunch = args.autoLaunch !== false;
+  const pauseMissing = args.pauseMissing !== false;
   const countryCode = String(args.countryCode || "").trim().toUpperCase();
   let budget = Math.max(5, args.writeBudget ?? DEFAULT_WRITE_BUDGET);
 
@@ -274,7 +280,7 @@ export async function syncClientCountry(args: {
             managerEmail: "API Sync",
             category: "API Survey",
             projectType: "API",
-            status: "ACTIVE",
+            status: autoLaunch ? "ACTIVE" : "INACTIVE",
             countryCode,
             languageCode: languageFor(countryCode),
             currency: "USD",
@@ -381,21 +387,17 @@ export async function syncClientCountry(args: {
         (e) => e.isLive && !liveKeys.has(`${e.surveyCode}::${e.quotaId}`)
       );
 
-      if (gone.length > 0) {
-        await prisma.apiSurveySelection.updateMany({
-          where: { id: { in: gone.map((g) => g.id) } },
-          data: { isLive: false, closedAt: now },
-        });
+      if (gone.length > 0 && pauseMissing) {
+        // single SQL statements: updateMany is avoided on the Neon HTTP adapter
+        const goneIds = gone.map((g) => g.id);
+        await prisma.$executeRaw`UPDATE "ApiSurveySelection" SET "isLive" = false, "closedAt" = ${now}, "updatedAt" = ${now} WHERE "id" = ANY(${goneIds}::text[])`;
 
         const autoProjectIds = gone
           .filter((g) => g.autoCreated && g.project?.status === "ACTIVE")
           .map((g) => g.project!.id);
 
         if (autoProjectIds.length > 0) {
-          await prisma.project.updateMany({
-            where: { id: { in: autoProjectIds } },
-            data: { status: "INACTIVE" },
-          });
+          await prisma.$executeRaw`UPDATE "Project" SET "status" = 'INACTIVE', "updatedAt" = ${now} WHERE "id" = ANY(${autoProjectIds}::text[])`;
         }
         counts.closed += gone.length;
       }

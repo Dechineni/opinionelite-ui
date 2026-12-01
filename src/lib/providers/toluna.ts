@@ -110,7 +110,25 @@ export type TolunaLaunchProfile = {
 type TolunaEnsureMemberArgs = {
   client: TolunaClientConfig;
   profile: TolunaLaunchProfile;
+  /** extra profile answers (e.g. from the router pre-screener) */
+  extraAnswers?: Array<{ QuestionID: number; AnswerID: number }>;
 };
+
+function memberAnswers(args: TolunaEnsureMemberArgs, gender: "Male" | "Female") {
+  const list: Array<{ QuestionID: number; AnswerID: number }> = [
+    { QuestionID: 1001007, AnswerID: getTolunaGenderAnswerId(gender) },
+  ];
+  const seen = new Set(list.map((a) => `${a.QuestionID}:${a.AnswerID}`));
+  for (const a of args.extraAnswers || []) {
+    if (!Number.isFinite(a.QuestionID) || !Number.isFinite(a.AnswerID)) continue;
+    if (a.QuestionID === 1001007) continue;
+    const k = `${a.QuestionID}:${a.AnswerID}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    list.push(a);
+  }
+  return list;
+}
 
 type TolunaGenerateInviteArgs = {
   client: TolunaClientConfig;
@@ -127,7 +145,7 @@ type TolunaInviteResponse = {
   ResultCode?: number;
 };
 
-type RefQuestionAnswerRow = {
+export type RefQuestionAnswerRow = {
   IsRoutable?: boolean;
   InternalName?: string;
   TranslatedQuestion?: {
@@ -311,10 +329,11 @@ export async function fetchTolunaQuotas(args: {
   })) as TolunaGetQuotasResponse;
 }
 
-export async function fetchTolunaReferenceBundle(args: {
+/** Raw Toluna reference data (questions + answers) for one country. */
+export async function fetchTolunaReferenceRows(args: {
   client: TolunaClientConfig;
   countryCode: string;
-}): Promise<RefBundle | null> {
+}): Promise<RefQuestionAnswerRow[] | null> {
   const { client } = args;
   const countryCode = String(args.countryCode || "").trim().toUpperCase();
 
@@ -348,7 +367,15 @@ export async function fetchTolunaReferenceBundle(args: {
     body: JSON.stringify(body),
   });
 
-  const rows: RefQuestionAnswerRow[] = Array.isArray(json) ? json : [];
+  return Array.isArray(json) ? (json as RefQuestionAnswerRow[]) : [];
+}
+
+export async function fetchTolunaReferenceBundle(args: {
+  client: TolunaClientConfig;
+  countryCode: string;
+}): Promise<RefBundle | null> {
+  const rows = await fetchTolunaReferenceRows(args);
+  if (!rows) return null;
 
   const questionsById = new Map<string, string>();
   const answersById = new Map<string, string>();
@@ -590,12 +617,7 @@ async function addTolunaMember(args: TolunaEnsureMemberArgs) {
     PostalCode: "",
     IsActive: true,
     IsTest: getTolunaIsTestFlag(),
-    AnsweredQuestions: [
-      {
-        QuestionID: 1001007,
-        AnswerID: getTolunaGenderAnswerId(normalizedGender),
-      },
-    ],
+    AnsweredQuestions: memberAnswers(args, normalizedGender),
   };
 
   return await fetchJson(url, {
@@ -631,12 +653,7 @@ async function updateTolunaMember(args: TolunaEnsureMemberArgs) {
     PostalCode: "",
     IsActive: true,
     IsTest: getTolunaIsTestFlag(),
-    AnsweredQuestions: [
-      {
-        QuestionID: 1001007,
-        AnswerID: getTolunaGenderAnswerId(normalizedGender),
-      },
-    ],
+    AnsweredQuestions: memberAnswers(args, normalizedGender),
   };
 
   return await fetchJson(url, {
