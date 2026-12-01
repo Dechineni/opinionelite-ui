@@ -34,7 +34,7 @@ function addOutcome(l: Life, outcome: string | null, n: number) {
 const localeOf = (cc: string) => TOLUNA_LOCALES[cc] || `ENG-${cc}`;
 
 export async function GET(req: Request) {
-  if (!canUseApiModule(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await canUseApiModule(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
     const prisma = getPrisma();

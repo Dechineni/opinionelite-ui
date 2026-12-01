@@ -19,7 +19,7 @@ import { notifyVendors } from "@/lib/vendor-api/events";
 const MAX_IDS = 20000;
 
 export async function POST(req: Request) {
-  if (!canUseApiModule(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await canUseApiModule(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
     const prisma = getPrisma();

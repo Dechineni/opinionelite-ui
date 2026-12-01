@@ -18,12 +18,13 @@ import {
 } from "@/lib/api-module/sync";
 
 export async function POST(req: Request) {
-  if (!canUseApiModule(req)) {
+  if (!(await canUseApiModule(req))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   try {
     const prisma = getPrisma();
+    const scheduled = await hasSyncSecret(req);
     const body = await req.json().catch(() => ({} as any));
 
     const clientId = String(body?.clientId || "").trim();
@@ -56,7 +57,7 @@ export async function POST(req: Request) {
     const connection = await prisma.apiConnection.findUnique({
       where: { clientId_type: { clientId: client.id, type: "toluna" } },
     });
-    if (connection && !connection.enabled && hasSyncSecret(req)) {
+    if (connection && !connection.enabled && scheduled) {
       return NextResponse.json({ clientId, countryCode, done: true, skipped: "connection off" });
     }
 
@@ -65,7 +66,7 @@ export async function POST(req: Request) {
       client,
       countryCode,
       runId,
-      trigger: hasSyncSecret(req) ? "scheduled" : "manual",
+      trigger: scheduled ? "scheduled" : "manual",
       autoLaunch: connection?.autoLaunch ?? true,
       pauseMissing: connection?.pauseMissing ?? true,
     });
