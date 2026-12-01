@@ -26,6 +26,7 @@ function Recon({ clientId, clientName }: { clientId: string; clientName: string 
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [allProjects, setAllProjects] = useState(false);
 
   const ids = text.split(/[\r\n,;\t ]+/).map((s) => s.trim()).filter(Boolean);
 
@@ -34,7 +35,7 @@ function Recon({ clientId, clientName }: { clientId: string; clientName: string 
     setError(null);
     setResult(null);
     try {
-      setResult(await api<Result>("/api/api-module/recon", { method: "POST", body: JSON.stringify({ ids, clientId }) }));
+      setResult(await api<Result>("/api/api-module/recon", { method: "POST", body: JSON.stringify({ ids, clientId, scope: allProjects ? "all" : "api" }) }));
     } catch (e: any) {
       setError(String(e.message || e));
     } finally {
@@ -49,7 +50,7 @@ function Recon({ clientId, clientName }: { clientId: string; clientName: string 
         <p className="mb-3 text-sm text-slate-600">
           Paste or upload the IDs the client approved (our ID or the respondent ID). Each one is matched to its survey and
           supplier. Surveys can still be live: only completes up to the client&apos;s latest approved one are judged, and newer
-          completes stay pending. {clientId ? <>Lookup limited to <b>{clientName}</b>.</> : "Choose a client at the top to limit the lookup to one client."}
+          completes stay pending. API vendors get the result in their reconciliation feed (and webhook). {clientId ? <>Lookup limited to <b>{clientName}</b>.</> : "Choose a client at the top to limit the lookup to one client."}
         </p>
         <textarea
           className={`${ui.input} h-56 w-full font-mono text-xs`}
@@ -68,6 +69,10 @@ function Recon({ clientId, clientName }: { clientId: string; clientName: string 
             }} />
           </label>
           <span className="text-sm text-slate-600">{fmt(ids.length)} IDs</span>
+          <label className="ml-3 flex items-center gap-2 text-sm text-slate-700">
+            <input type="checkbox" className="h-4 w-4 accent-emerald-600" checked={allProjects} onChange={(e) => setAllProjects(e.target.checked)} />
+            Include regular projects (not only client API surveys)
+          </label>
           <button type="button" className={`${ui.btnPrimary} ml-auto`} disabled={busy || ids.length === 0} onClick={run}>
             {busy ? "Reconciling…" : "Reconcile"}
           </button>

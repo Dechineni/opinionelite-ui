@@ -14,6 +14,7 @@ export const preferredRegion = "auto";
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
 import { canUseApiModule } from "@/lib/api-module/auth";
+import { notifyVendors } from "@/lib/vendor-api/events";
 
 const MAX_IDS = 20000;
 
@@ -24,6 +25,8 @@ export async function POST(req: Request) {
     const prisma = getPrisma();
     const b = await req.json().catch(() => ({} as any));
     const clientId = String(b?.clientId || "").trim();
+    // "api" (default): client API projects only; "all": regular projects too
+    const scope = b?.scope === "all" ? "all" : "api";
     const ids: string[] = Array.from(
       new Set<string>(
         (Array.isArray(b?.ids) ? b.ids : String(b?.ids || "").split(/[\s,;]+/))
@@ -38,7 +41,7 @@ export async function POST(req: Request) {
     }
 
     const projectFilter = {
-      apiSurveySelection: { isNot: null },
+      ...(scope === "api" ? { apiSurveySelection: { isNot: null } } : {}),
       ...(clientId ? { clientId } : {}),
     };
 
@@ -60,7 +63,10 @@ export async function POST(req: Request) {
         externalId: { in: externalIds },
         project: projectFilter,
       },
-      select: { id: true, projectId: true, externalId: true, finalOutcomeAt: true, project: { select: { code: true } } },
+      select: {
+        id: true, projectId: true, externalId: true, supplierCode: true, finalOutcomeAt: true,
+        project: { select: { code: true } },
+      },
     });
 
     const idSet = new Set(ids);
@@ -116,6 +122,35 @@ export async function POST(req: Request) {
       const row = byProject.get(e.projectId) ?? { code: e.project.code, approved: 0 };
       row.approved += 1;
       byProject.set(e.projectId, row);
+    }
+
+    // tell API vendors which of their respondents were approved / rejected
+    if (approvedCount > 0 || rejectedCount > 0) {
+      try {
+        const projectIds = Array.from(new Set(approved.map((e) => e.projectId)));
+        const judged = await prisma.supplierEntry.findMany({
+          where: { projectId: { in: projectIds }, reconciledAt: now },
+          select: { supplierCode: true, externalId: true, reconStatus: true, projectCode: true },
+        });
+        const codes = Array.from(new Set(judged.map((j) => j.supplierCode)));
+        const vendors = await prisma.supplier.findMany({
+          where: { code: { in: codes } },
+          select: { id: true, code: true },
+        });
+        for (const v of vendors) {
+          const mine = judged.filter((j) => j.supplierCode === v.code);
+          await notifyVendors(prisma, {
+            supplierIds: [v.id],
+            type: "reconciliation.completed",
+            data: {
+              approved: mine.filter((j) => j.reconStatus === "APPROVED").map((j) => ({ respondentId: j.externalId, projectId: j.projectCode })),
+              rejected: mine.filter((j) => j.reconStatus === "REJECTED").map((j) => ({ respondentId: j.externalId, projectId: j.projectCode })),
+            },
+          });
+        }
+      } catch (e) {
+        console.error("[recon] vendor notification failed:", e);
+      }
     }
 
     return NextResponse.json({

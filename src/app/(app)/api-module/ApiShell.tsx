@@ -12,6 +12,7 @@ export const API_TABS = [
   { key: "router", label: "Router & supplier links" },
   { key: "recon", label: "Reconciliation" },
   { key: "reports", label: "API reports" },
+  { key: "vendors", label: "Vendor API" },
 ] as const;
 
 export type ApiTabKey = (typeof API_TABS)[number]["key"];
