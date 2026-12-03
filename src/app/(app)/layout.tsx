@@ -4,13 +4,17 @@ import "../globals.css";
 import type { Metadata } from "next";
 import Shell from "../shell";
 import { getSession } from "@/lib/session";
+import { redirect } from "next/navigation";
 
 export const metadata: Metadata = { title: "Opinion Elite", description: "UI" };
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const session = await getSession();               // ✅ await
-  // You can guard here or let middleware handle redirects.
-  // if (!session) redirect("/login");
+  // Enforce database-verified authentication for protected pages.
+  const session = await getSession();
+
+  if (!session) {
+    redirect("/login");
+  }
 
   return (
     <html lang="en">

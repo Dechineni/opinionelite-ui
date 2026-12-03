@@ -5,6 +5,7 @@ export const runtime = "edge";
 export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
+import { isSameOriginRequest } from "@/lib/auth/request";
 import { getPrisma } from "@/lib/prisma";
 import { isLoggedIn } from "@/lib/api-module/auth";
 import { DEFAULT_RATE_CARD, type RateCard } from "@/lib/api-module/ratecard";
@@ -28,7 +29,7 @@ function validRateCard(v: any): v is RateCard {
 }
 
 export async function GET(req: Request) {
-  if (!isLoggedIn(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await isLoggedIn(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const key = (new URL(req.url).searchParams.get("key") || "").trim();
     if (!ALLOWED.has(key)) return NextResponse.json({ error: "Unknown setting" }, { status: 400 });
@@ -41,7 +42,8 @@ export async function GET(req: Request) {
 }
 
 export async function PUT(req: Request) {
-  if (!isLoggedIn(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isSameOriginRequest(req)) return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  if (!(await isLoggedIn(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const b = await req.json().catch(() => ({} as any));
     const key = String(b?.key || "");

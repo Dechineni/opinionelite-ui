@@ -14,18 +14,32 @@ vi.mock("@/lib/prisma", () => ({
   getPrisma: () => mockPrisma,
 }));
 
-vi.mock("next/headers", () => ({
-  cookies: async () => ({
-    get: () => ({
-      value: "mock-token",
-    }),
-  }),
+vi.mock("@/lib/auth/request", () => ({
+  authenticatedUser: vi.fn(),
 }));
 
+import { authenticatedUser } from "@/lib/auth/request";
 import { GET } from "./route";
+
+const mockAuthenticatedUser = vi.mocked(authenticatedUser);
+const validInternalSession = {
+  id: "session-1", email: "analyst@example.invalid", name: "Analyst", role: "manager" as const,
+  expiresAt: new Date(Date.now() + 60_000),
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockAuthenticatedUser.mockResolvedValue(validInternalSession);
+});
+
+describe("Client Report verified-session authorization", () => {
+  it("rejects a missing, fabricated or revoked session before querying", async () => {
+    mockAuthenticatedUser.mockResolvedValueOnce(null);
+    const response = await GET(new Request("http://localhost/api/reports/client?clientId=1&from=2024-01-01&to=2024-01-31"));
+    expect(response.status).toBe(401);
+    expect(mockPrisma.client.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+  });
 });
 
 const validClient = {
@@ -298,7 +312,7 @@ describe("Report Row Mapping", () => {
     expect(body.data[0].supplierIdentifier).toBe("EXT123");
   });
 
-  // SURVEY NAME MAPPING 
+  // SURVEY NAME MAPPING
   describe("Survey Name Mapping", () => {
     beforeEach(() => {
       mockPrisma.client.findUnique.mockResolvedValue(validClient);
@@ -768,5 +782,5 @@ describe("Query Behavior", () => {
       })
     );
   });
-  
+
 });

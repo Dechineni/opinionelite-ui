@@ -4,7 +4,7 @@ export const runtime = "edge";
 export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
+import { authenticatedUser } from "@/lib/auth/request";
 import { getPrisma } from "@/lib/prisma";
 import XLSX from "xlsx-js-style";
 
@@ -54,18 +54,9 @@ function getStatusDescription(
 
 export async function GET(req: Request) {
   try {
-    // GET THE COOKIE STORE FROM THE INCOMING REQUEST
-    const cookieStore = await cookies();
-
-    // GET OE_AUTH TOKEN VALUE
-    const token = cookieStore.get("OE_AUTH")?.value;
-
-    // VALIDATE TOKEN IF NO TOKEN RETURN UNAUTHORIZED
-    if (!token) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401 }
-      );
+    // Only verified internal sessions may access client report data or downloads.
+    if (!(await authenticatedUser(req))) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     // INITIALIZE PRISMA CLIENT

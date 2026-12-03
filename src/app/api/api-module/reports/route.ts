@@ -23,7 +23,7 @@ function parseDay(v: string | null, endOfDay: boolean): Date | null {
 }
 
 export async function GET(req: Request) {
-  if (!isLoggedIn(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await isLoggedIn(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
     const prisma = getPrisma();

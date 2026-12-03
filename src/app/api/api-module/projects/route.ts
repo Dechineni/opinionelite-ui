@@ -16,7 +16,7 @@ const COUNTRY = new Map(COUNTRIES.map((c) => [c.code.toUpperCase(), c.name]));
 const STATUSES = new Set(["ACTIVE", "INACTIVE", "CLOSED", "INVOICED", "BID"]);
 
 export async function GET(req: Request) {
-  if (!isLoggedIn(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await isLoggedIn(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
     const prisma = getPrisma();
