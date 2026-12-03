@@ -2,7 +2,7 @@ export const runtime = "edge";
 export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
+import { authenticatedUser } from "@/lib/auth/request";
 import {generateProjectReport, generatePrescreenReport} from "@/lib/reports/project-report"
 import XLSX from "xlsx-js-style";
 
@@ -26,25 +26,15 @@ export async function GET(
   ctx: { params: Promise<{ projectId: string }> }
 ) {
   try {
-    // ACCESS REQUEST COOKIES.
-    const cookieStore = await cookies();
-
-    // RETRIEVE THE APPLICATION AUTHENTICATION TOKEN
-    const token = cookieStore.get("OE_AUTH")?.value;
-
-    // REJECT UNAUTHENTICATED REQUESTS
-    if(!token)
-    {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401 }
-      )
-    };
+    // Never allow report downloads based on cookie presence alone.
+    if (!(await authenticatedUser(req))) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
 
     // GET PROJECT ID FROM ROUTE PARAMS
     const { projectId } = await ctx.params;
 
-    // GET REPORT TYPE FROM QUERY PARAMETER 
+    // GET REPORT TYPE FROM QUERY PARAMETER
     const url = new URL(req.url);
     const type = (url.searchParams.get("type") || "").trim();
 
@@ -178,7 +168,7 @@ export async function GET(
 
       summarySheet["A1"].s = titleStyle;
 
-      // ADD PROJECT NAME AND SURVEY CODE 
+      // ADD PROJECT NAME AND SURVEY CODE
       XLSX.utils.sheet_add_aoa(
         summarySheet,
         [[

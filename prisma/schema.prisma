@@ -720,3 +720,19 @@ enum RedirectOutcome {
   QUALITY_TERM
   SURVEY_CLOSE
 }
+
+/// Verified sessions for environment-configured internal OpinionElite users.
+/// The raw cookie token is never stored in the database.
+model InternalSession {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  email     String
+  name      String
+  role      String
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  @@index([email, createdAt])
+  @@index([expiresAt])
+}

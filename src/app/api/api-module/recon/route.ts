@@ -12,6 +12,7 @@ export const runtime = "edge";
 export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
+import { isSameOriginRequest } from "@/lib/auth/request";
 import { getPrisma } from "@/lib/prisma";
 import { canUseApiModule } from "@/lib/api-module/auth";
 import { notifyVendors } from "@/lib/vendor-api/events";
@@ -19,6 +20,7 @@ import { notifyVendors } from "@/lib/vendor-api/events";
 const MAX_IDS = 20000;
 
 export async function POST(req: Request) {
+  if (!isSameOriginRequest(req)) return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
   if (!(await canUseApiModule(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {

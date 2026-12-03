@@ -11,7 +11,7 @@ export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
-import { isLoggedIn } from "@/lib/api-module/auth";
+import { authenticatedUser, isSameOriginRequest } from "@/lib/auth/request";
 import { buildSupplierUrl } from "@/lib/supplier-url";
 import { notifyVendors, regularFeedVendorIds } from "@/lib/vendor-api/events";
 import { loadVendorCpiSettings, vendorCpi } from "@/lib/vendor-api/cpi";
@@ -27,7 +27,7 @@ async function load(prisma: ReturnType<typeof getPrisma>, projectId: string) {
 }
 
 export async function GET(req: Request, ctx: { params: Promise<{ projectId: string }> }) {
-  if (!isLoggedIn(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await authenticatedUser(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const prisma = getPrisma();
   const { projectId } = await ctx.params;
   const p = await load(prisma, projectId);
@@ -42,7 +42,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ projectId: stri
 }
 
 export async function POST(req: Request, ctx: { params: Promise<{ projectId: string }> }) {
-  if (!isLoggedIn(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const actor = await authenticatedUser(req);
+  if (!actor) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (actor.role !== "admin") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!isSameOriginRequest(req)) return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
   try {
     const prisma = getPrisma();
     const { projectId } = await ctx.params;
@@ -120,7 +123,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ projectId: str
 
 // PUT { vendorCpiOverride: number | null }  fixed CPI for API vendors on this project
 export async function PUT(req: Request, ctx: { params: Promise<{ projectId: string }> }) {
-  if (!isLoggedIn(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const actor = await authenticatedUser(req);
+  if (!actor) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (actor.role !== "admin") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!isSameOriginRequest(req)) return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
   try {
     const prisma = getPrisma();
     const { projectId } = await ctx.params;

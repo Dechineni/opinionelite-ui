@@ -9,6 +9,7 @@ export const runtime = "edge";
 export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
+import { isSameOriginRequest } from "@/lib/auth/request";
 import { getPrisma } from "@/lib/prisma";
 import { isLoggedIn } from "@/lib/api-module/auth";
 import { TOLUNA_LOCALES, randomKey } from "@/lib/api-module/router";
@@ -19,7 +20,7 @@ const clean = (v: unknown) => {
 };
 
 export async function GET(req: Request) {
-  if (!isLoggedIn(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await isLoggedIn(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const prisma = getPrisma();
     const [rows, vendors, live, questions] = await Promise.all([
@@ -95,7 +96,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!isLoggedIn(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isSameOriginRequest(req)) return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  if (!(await isLoggedIn(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const prisma = getPrisma();
     const b = await req.json().catch(() => ({} as any));
@@ -150,7 +152,8 @@ export async function POST(req: Request) {
 }
 
 export async function PATCH(req: Request) {
-  if (!isLoggedIn(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isSameOriginRequest(req)) return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  if (!(await isLoggedIn(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const b = await req.json().catch(() => ({} as any));
     await getPrisma().routerSupplier.update({

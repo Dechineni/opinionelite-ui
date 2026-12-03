@@ -11,6 +11,7 @@ export const preferredRegion = "auto";
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
 import { canUseApiModule, hasSyncSecret } from "@/lib/api-module/auth";
+import { isSameOriginRequest } from "@/lib/auth/request";
 import {
   API_CLIENT_SELECT,
   clientCountries,
@@ -18,13 +19,16 @@ import {
 } from "@/lib/api-module/sync";
 
 export async function POST(req: Request) {
-  if (!(await canUseApiModule(req))) {
+  const scheduled = await hasSyncSecret(req);
+  if (!(await canUseApiModule(req)) && !scheduled) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  if (!scheduled && !isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  }
   try {
     const prisma = getPrisma();
-    const scheduled = await hasSyncSecret(req);
     const body = await req.json().catch(() => ({} as any));
 
     const clientId = String(body?.clientId || "").trim();

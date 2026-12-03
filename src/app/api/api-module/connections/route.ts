@@ -11,11 +11,13 @@ export const preferredRegion = "auto";
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
 import { canUseApiModule, hasSyncSecret, isLoggedIn } from "@/lib/api-module/auth";
+import { isSameOriginRequest } from "@/lib/auth/request";
 import { API_CLIENT_SELECT, clientCountries } from "@/lib/api-module/sync";
 import { fetchTolunaQuotas } from "@/lib/providers/toluna";
 
 export async function GET(req: Request) {
-  if (!(await canUseApiModule(req))) {
+  const jobsRequest = new URL(req.url).searchParams.get("jobs") === "1";
+  if (!(await canUseApiModule(req)) && !(jobsRequest && (await hasSyncSecret(req)))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -54,7 +56,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ jobs });
     }
 
-    if (!isLoggedIn(req)) {
+    if (!(await isLoggedIn(req))) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -122,7 +124,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!isLoggedIn(req) && !(await hasSyncSecret(req))) {
+  if (!isSameOriginRequest(req)) return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  if (!(await isLoggedIn(req))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

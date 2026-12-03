@@ -10,10 +10,11 @@ export const preferredRegion = "auto";
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
 import { isLoggedIn } from "@/lib/api-module/auth";
+import { authenticatedUser, isSameOriginRequest } from "@/lib/auth/request";
 import { newApiKey, newSecret, sha256Hex } from "@/lib/vendor-api/keys";
 
 export async function GET(req: Request) {
-  if (!isLoggedIn(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await isLoggedIn(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const prisma = getPrisma();
     const [suppliers, access, routerSuppliers, published, events] = await Promise.all([
@@ -69,10 +70,20 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!isLoggedIn(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isSameOriginRequest(req)) return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  const actor = await authenticatedUser(req);
+  if (!actor) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (actor.role !== "admin") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   try {
     const prisma = getPrisma();
     const b = await req.json().catch(() => ({} as any));
+    // OE-SEC-01: Reject unsupported Vendor API actions.
+  if (b?.action !== "createKey" && b?.action !== "save") {
+    return NextResponse.json(
+      { error: "Invalid action" },
+      { status: 400 }
+    );
+  }
     const supplierId = String(b?.supplierId || "").trim();
     const supplier = await prisma.supplier.findUnique({ where: { id: supplierId }, select: { id: true } });
     if (!supplier) return NextResponse.json({ error: "Vendor not found" }, { status: 404 });
