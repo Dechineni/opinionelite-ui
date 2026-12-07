@@ -82,7 +82,7 @@ model ProjectGroup {
 
 model Project {
   id                    String                  @id @default(cuid())
-  code                  String                  @unique @default(dbgenerated("('SR'::text || lpad((nextval('project_code_seq'::regclass))::text, 4, '0'::text))"))
+  code                  String                  @unique @default(dbgenerated("format_project_code(nextval('project_code_seq'::regclass))"))
   clientId              String
   groupId               String?
   name                  String
