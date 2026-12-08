@@ -3,6 +3,7 @@ export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
+import { isApiVendor } from "@/lib/vendor-api/redirects";
 
 /**
  * Avoids Prisma `upsert` (which requires a transaction in Data Proxy/HTTP mode).
@@ -48,7 +49,7 @@ async function resolveProjectPreScreen(
 ) {
   const proj = await prisma.project.findFirst({
     where: { OR: [{ id: projectIdOrCode }, { code: projectIdOrCode }] },
-    select: { id: true, preScreen: true },
+    select: { id: true, preScreen: true, status: true },
   });
   if (!proj) {
     const err = new Error("Project not found");
@@ -72,7 +73,12 @@ export async function GET(
     const supplierId = supplierIdRaw === "" ? null : supplierIdRaw;
 
     // Resolve project (by id or code) and read the Prescreen flag
-    const { id: realProjectId, preScreen } = await resolveProjectPreScreen(prisma, projectId);
+    const { id: realProjectId, preScreen, status } = await resolveProjectPreScreen(prisma, projectId);
+
+    // API vendors arriving at a paused or closed project go straight back as "survey closed"
+    if (status !== "ACTIVE" && supplierId && (await isApiVendor(prisma, supplierId))) {
+      return NextResponse.json({ items: [], preScreenEnabled: false, closed: true });
+    }
 
     // If Prescreen checkbox is OFF, treat as no pending — per your rule
     if (!preScreen) {

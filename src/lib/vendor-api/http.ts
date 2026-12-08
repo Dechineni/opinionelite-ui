@@ -26,11 +26,11 @@ export async function withVendor(
   }
 }
 
-export function parseSince(v: string | null): Date | null {
+/** `since` as a date, no further back than `maxDays` (7 by default). */
+export function parseSince(v: string | null, maxDays = 7): Date | null {
   if (!v) return null;
   const d = new Date(v);
   if (Number.isNaN(d.getTime())) return null;
-  // at most 7 days back
-  const min = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const min = new Date(Date.now() - maxDays * 24 * 60 * 60 * 1000);
   return d < min ? min : d;
 }

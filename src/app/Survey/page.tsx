@@ -3,6 +3,7 @@ export const runtime = "edge";
 
 import { Suspense, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { pipedParams } from "@/lib/piping";
 
 // This page depends on URL params, don't prerender.
 export const dynamic = "force-dynamic";
@@ -32,6 +33,9 @@ function SurveyLandingInner() {
         params.set("recid", recid.trim());
       };
 
+      // profile answers passed on the entry link (p_<questionKey>=answer)
+      for (const [k, v] of pipedParams(new URLSearchParams(sp.toString()))) params.append(k, v);
+
       return params.toString();
     };
 
@@ -50,6 +54,8 @@ function SurveyLandingInner() {
       {
         params.set("recid" , recid.trim());
       };
+
+      for (const [k, v] of pipedParams(new URLSearchParams(sp.toString()))) params.append(k, v);
 
       router.replace(`/Prescreen?${params.toString()}`);
     };
@@ -94,6 +100,15 @@ function SurveyLandingInner() {
         }
 
         const json = await res.json();
+
+        // project paused or closed (API vendors): straight back to the supplier
+        if (json?.closed) {
+          const back = new URLSearchParams({ status: "CLOSE", projectId, supplierId, id });
+          if (recid.trim()) back.set("recid", recid.trim());
+          window.location.href = `/Thanks/Return?${back.toString()}`;
+          return;
+        }
+
         const preScreenEnabled =
           typeof json?.preScreenEnabled === "boolean" ? json.preScreenEnabled : false;
 

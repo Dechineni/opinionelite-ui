@@ -301,7 +301,8 @@ export async function GET(
     // A failed Sentry result is a final termination for this respondent.
     await finalizeSupplierEntryAsTerminate(`Sentry failure status ${status}`);
 
-    const terminateUrl = buildTerminateUrl(url.origin);
+    // back to the supplier's terminate URL (our Thanks page if it has none)
+    const terminateUrl = new URL("/Thanks/Return?status=TERMINATE", url.origin);
 
     terminateUrl.searchParams.set("projectId", projectKey);
     terminateUrl.searchParams.set("id", externalId);

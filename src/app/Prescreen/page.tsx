@@ -1,8 +1,10 @@
 "use client";
 export const runtime = "edge";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { matchChoice, matchChoices, readPiped } from "@/lib/piping";
+import { questionKey } from "@/lib/vendor-api/targeting";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +37,9 @@ function PrescreenInner() {
   const [answers, setAnswers] = useState<Record<string, any>>({});
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // questions answered by p_<questionKey> on the entry link: filled in and not shown
+  const [piped, setPiped] = useState<Set<string>>(new Set());
+  const autoSubmitted = useRef(false);
 
   useEffect(() => {
     if (!projectId || !rid) {
@@ -65,7 +70,34 @@ function PrescreenInner() {
           ? json
           : [];
 
-        if (!cancelled) setQuestions(items);
+        if (!cancelled) {
+          const given = readPiped(new URLSearchParams(params.toString()));
+          const prefill: Record<string, any> = {};
+          const done = new Set<string>();
+          if (given.size > 0) {
+            for (const q of items) {
+              const raw = given.get(questionKey(q.title)) ?? given.get(questionKey(q.question));
+              if (!raw) continue;
+              const opts = (q.options || []).map((o) => ({ code: o.value || o.label, label: o.label }));
+              if (q.controlType === "TEXT") {
+                // same length rule the page applies to typed answers
+                const min = q.textMinLength ?? 0;
+                const max = q.textMaxLength ?? 0;
+                if (!(min && raw.length < min) && !(max && max > 0 && raw.length > max)) prefill[q.id] = raw;
+              } else if (q.controlType === "CHECKBOX") {
+                const codes = matchChoices(opts, raw);
+                if (codes) prefill[q.id] = codes;
+              } else {
+                const code = matchChoice(opts, raw);
+                if (code != null) prefill[q.id] = code;
+              }
+              if (prefill[q.id] != null) done.add(q.id);
+            }
+          }
+          setAnswers(prefill);
+          setPiped(done);
+          setQuestions(items);
+        }
       } catch (e: any) {
         if (!cancelled) setError(e?.message || "Failed to load prescreen.");
       } finally {
@@ -144,7 +176,7 @@ if (nextUrl && nextUrl.startsWith("/api/projects/") && !nextUrl.includes("://"))
 }
 
   function terminateDestination(): string {
-  const u = new URL("/Thanks", window.location.origin);
+  const u = new URL("/Thanks/Return", window.location.origin);
 
   u.searchParams.set("status", "TERMINATE");
   u.searchParams.set("projectId", projectId);
@@ -164,7 +196,7 @@ if (nextUrl && nextUrl.startsWith("/api/projects/") && !nextUrl.includes("://"))
 }
 
   function overQuotaDestination(): string {
-    const u = new URL("/Thanks", window.location.origin);
+    const u = new URL("/Thanks/Return", window.location.origin);
 
     u.searchParams.set("status", "OVER_QUOTA");
     u.searchParams.set("projectId", projectId);
@@ -259,6 +291,16 @@ window.location.assign(launchUrl.toString());
     }
   }
 
+  // every question was answered on the entry link: submit without showing the page
+  useEffect(() => {
+    if (loading || autoSubmitted.current || questions.length === 0) return;
+    if (questions.every((q) => piped.has(q.id))) {
+      autoSubmitted.current = true;
+      submitCore();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, questions, piped]);
+
   useEffect(() => {
     if (!loading && questions.length === 0 && projectId && rid) {
       const dest = destinationAfterPrescreen();
@@ -269,13 +311,16 @@ window.location.assign(launchUrl.toString());
   if (loading) return <div className="p-6 text-sm text-slate-600">Loading prescreen…</div>;
   if (error) return <div className="p-6 text-sm text-rose-600">{error}</div>;
   if (!questions.length) return null;
+  if (questions.every((q) => piped.has(q.id))) {
+    return <div className="p-6 text-sm text-slate-600">Loading…</div>;
+  }
 
   return (
     <div className="max-w-3xl p-6 mx-auto">
       <h1 className="mb-4 text-xl font-semibold text-slate-800">Prescreen</h1>
 
       <form onSubmit={(e) => e.preventDefault()} noValidate className="space-y-6">
-        {questions.map((q, idx) => (
+        {questions.filter((q) => !piped.has(q.id)).map((q, idx) => (
           <div key={q.id} className="rounded-lg border border-slate-200 p-4">
             <div className="mb-3 text-sm text-slate-600">
               {idx + 1}. {q.question}

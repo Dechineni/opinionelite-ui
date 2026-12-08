@@ -4,9 +4,11 @@
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
 
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { isEmployedLabel } from "@/lib/api-module/router";
+import { matchChoice, matchChoices, pipedAge, readPiped } from "@/lib/piping";
+import { questionKey } from "@/lib/vendor-api/targeting";
 
 type Q = {
   slot: number;
@@ -41,6 +43,9 @@ function RouterInner() {
   const [message, setMessage] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  // answered on the link (p_age=34&p_gender=Female …): filled in and not asked
+  const [piped, setPiped] = useState<Set<string>>(new Set());
+  const autoDone = useRef(false);
 
   useEffect(() => {
     const qs = new URLSearchParams();
@@ -52,8 +57,25 @@ function RouterInner() {
       .then(async (r) => {
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j?.error || T.broken);
+        const qs: Q[] = j.questions || [];
+        const given = readPiped(new URLSearchParams(sp.toString()));
+        const prefill: Answers = {};
+        const done = new Set<string>();
+        for (const q of qs) {
+          const raw = given.get(questionKey(q.slotKey));
+          if (!raw) continue;
+          const opts = q.options.map((o) => ({ code: o.id, label: o.label }));
+          const v =
+            q.controlType === "number" ? pipedAge(raw) : q.controlType === "multi" ? matchChoices(opts, raw) : matchChoice(opts, raw);
+          if (v != null) {
+            prefill[q.slotKey] = v;
+            done.add(q.slotKey);
+          }
+        }
+        setAnswers(prefill);
+        setPiped(done);
         setSessionId(j.sessionId);
-        setQuestions(j.questions || []);
+        setQuestions(qs);
       })
       .catch((e) => setMessage(String(e.message || e)));
   }, [sp]);
@@ -68,8 +90,8 @@ function RouterInner() {
 
   // employed-only questions are skipped unless the person said they work
   const visible = useMemo(
-    () => questions.filter((q) => q.shownTo === "all" || employed === true),
-    [questions, employed]
+    () => questions.filter((q) => (q.shownTo === "all" || employed === true) && !piped.has(q.slotKey)),
+    [questions, employed, piped]
   );
   const q0 = visible[index];
   const q = q0 && q0.slotKey === "age" ? { ...q0, text: T.age } : q0;
@@ -108,6 +130,16 @@ function RouterInner() {
     }
   };
 
+  // everything was answered on the link: route straight away
+  useEffect(() => {
+    if (!sessionId || questions.length === 0 || autoDone.current) return;
+    if (visible.length === 0) {
+      autoDone.current = true;
+      finish(answers);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, questions, visible.length]);
+
   const next = () => {
     if (!q) return;
     let v: string | string[] | number = value;
@@ -131,7 +163,7 @@ function RouterInner() {
       q.slotKey === "employment"
         ? (Array.isArray(v) ? v : [String(v)]).some((id) => isEmployedLabel(q.options.find((o) => o.id === id)?.label || ""))
         : employed;
-    const remaining = questions.filter((x) => x.shownTo === "all" || emp === true);
+    const remaining = questions.filter((x) => (x.shownTo === "all" || emp === true) && !piped.has(x.slotKey));
     if (index + 1 >= remaining.length) finish(all);
     else setIndex(index + 1);
   };
