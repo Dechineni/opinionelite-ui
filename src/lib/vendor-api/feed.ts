@@ -15,6 +15,31 @@ import { MIN_ROUTER_CPI, TOLUNA_LOCALES } from "@/lib/api-module/router";
 import { safeJson } from "@/lib/api-module/router-db";
 import type { VendorContext } from "./keys";
 import { loadVendorCpiSettings, vendorCpi } from "./cpi";
+import { sha256Hex } from "./keys";
+import { ageRanges, isAgeKey, isoCountry, questionKey, type AgeRange } from "./targeting";
+
+export type VendorTargeting = {
+  /** stable key of the question, e.g. AGE, STANDARD_INDUSTRY_HR; also the p_<key> name for answers on the entry link */
+  questionKey: string;
+  question: string;
+  /** qualifying answers, as shown to respondents */
+  answers: string[];
+  /** the same answers as codes, for the entry link (regular projects) */
+  answerCodes?: string[];
+  /** age questions: each answer as numbers; max null = and over */
+  ranges?: AgeRange[];
+};
+
+export type VendorQuota = {
+  name: string;
+  /** one condition today; a nested quota lists more than one */
+  conditions: Array<{ questionKey: string; question: string | null; answers: string[] }>;
+  /** kept for older integrations: the first condition's question */
+  question: string | null;
+  target: number;
+  completes: number;
+  remaining: number;
+};
 
 export type VendorProject = {
   projectId: string;
@@ -24,6 +49,8 @@ export type VendorProject = {
   status: "LIVE" | "PAUSED" | "CLOSED";
   country: string;
   language: string;
+  /** a stable, masked ID of the buyer (client) behind the project */
+  clientId: string;
   ir: number;
   loi: number;
   /** what the vendor is paid per complete */
@@ -33,10 +60,13 @@ export type VendorProject = {
   currency: string;
   nRequired: number;
   completes: number;
+  /** starts across all suppliers */
+  entrants: number;
   devices: { desktop: boolean; mobile: boolean; tablet: boolean };
   surveyLink: string | null;
-  targeting: Array<{ question: string; answers: string[] }>;
-  quotas: Array<{ name: string; question: string | null; target: number; completes: number; remaining: number }>;
+  targeting: VendorTargeting[];
+  /** open quotas only; a quota that is full is removed */
+  quotas: VendorQuota[];
   b2b?: boolean;
   updatedAt: string;
 };
@@ -53,8 +83,30 @@ const languageOf = (code: string) => {
   const c = String(code || "").toLowerCase();
   if (c.startsWith("en")) return "en";
   if (c.startsWith("po") || c === "pt") return "pt";
+  if (c.startsWith("spa") || c === "es") return "es";
+  if (c.startsWith("fr")) return "fr";
+  if (c.startsWith("de") || c.startsWith("ger")) return "de";
   return c.slice(0, 2) || "en";
 };
+
+/** Masked, stable client ID: never the client's name or our database id. */
+async function maskedClientIds(ids: Array<string | null | undefined>): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const id of new Set(ids.filter(Boolean) as string[])) {
+    out.set(id, `CL-${(await sha256Hex(`oe-client:${id}`)).slice(0, 10).toUpperCase()}`);
+  }
+  return out;
+}
+
+async function entrantsBy(prisma: PrismaClient, ids: string[]): Promise<Map<string, number>> {
+  if (ids.length === 0) return new Map();
+  const rows = await prisma.supplierEntry.groupBy({
+    by: ["projectId"],
+    where: { projectId: { in: ids } },
+    _count: { _all: true },
+  });
+  return new Map(rows.map((r) => [r.projectId, r._count._all]));
+}
 
 // ------------------------------------------------------------------ regular
 
@@ -82,7 +134,7 @@ export async function regularProjects(
     orderBy: { updatedAt: "desc" },
     take: 500,
     select: {
-      id: true, code: true, name: true, projectType: true, status: true, countryCode: true, languageCode: true,
+      id: true, code: true, name: true, projectType: true, status: true, countryCode: true, languageCode: true, clientId: true,
       ir: true, loi: true, sampleSize: true, projectCpi: true, vendorCpiOverride: true, currency: true, mobile: true, tablet: true,
       desktop: true, preScreen: true, quotasEnabled: true, vendorApiEnabled: true, updatedAt: true, vendorApiChangedAt: true,
     },
@@ -100,14 +152,14 @@ export async function regularProjects(
       where: { projectId: { in: ids } },
       orderBy: { sortOrder: "asc" },
       select: {
-        projectId: true, title: true, question: true, controlType: true,
-        options: { select: { label: true, enabled: true, validate: true }, orderBy: { sortOrder: "asc" } },
+        id: true, projectId: true, title: true, question: true, controlType: true, textMinLength: true, textMaxLength: true,
+        options: { select: { label: true, value: true, enabled: true, validate: true }, orderBy: { sortOrder: "asc" } },
       },
     }),
     prisma.projectQuota.findMany({
       where: { projectId: { in: ids }, status: "Open" },
       orderBy: { sortOrder: "asc" },
-      select: { projectId: true, quotaName: true, prescreenQuestionTitle: true, targetCompletes: true, completes: true },
+      select: { projectId: true, prescreenQuestionId: true, quotaName: true, prescreenQuestionTitle: true, targetCompletes: true, completes: true },
     }),
     prisma.supplierEntry.groupBy({
       by: ["projectId"],
@@ -118,6 +170,11 @@ export async function regularProjects(
 
   const mapBy = new Map(maps.map((m) => [m.projectId, m]));
   const doneBy = new Map(completes.map((c) => [c.projectId, c._count._all]));
+  const [clientIds, startsBy] = await Promise.all([
+    maskedClientIds(projects.map((p) => p.clientId)),
+    entrantsBy(prisma, ids),
+  ]);
+  const questionById = new Map(questions.map((q) => [q.id, q]));
 
   return projects.map((p) => {
     const map = mapBy.get(p.id);
@@ -125,9 +182,32 @@ export async function regularProjects(
     const targeting = p.preScreen
       ? questions
           .filter((q) => q.projectId === p.id)
-          .map((q) => {
-            const qualifying = q.options.filter((o) => o.enabled && o.validate).map((o) => o.label);
-            return { question: q.question || q.title, answers: qualifying };
+          .map((q): VendorTargeting => {
+            const key = questionKey(q.title || q.question);
+            if (q.controlType === "TEXT") {
+              // a typed-in number with limits, e.g. age 18 to 65
+              const min = q.textMinLength ?? 0;
+              const max = q.textMaxLength ?? 0;
+              // only an age question's limits are a range; other text limits are lengths
+              if ((!min && !max) || !isAgeKey(key)) return { questionKey: key, question: q.question || q.title, answers: [] };
+              const label = max ? `${min}-${max}` : `${min}+`;
+              return {
+                questionKey: key,
+                question: q.question || q.title,
+                answers: [label],
+                ranges: [{ min, max: max || null }],
+              };
+            }
+            const qualifying = q.options.filter((o) => o.enabled && o.validate);
+            const labels = qualifying.map((o) => o.label);
+            const ranges = isAgeKey(key) ? ageRanges(labels) : undefined;
+            return {
+              questionKey: key,
+              question: q.question || q.title,
+              answers: labels,
+              answerCodes: qualifying.map((o) => o.value || o.label),
+              ...(ranges ? { ranges } : {}),
+            };
           })
           .filter((t) => t.answers.length > 0)
       : [];
@@ -138,8 +218,9 @@ export async function regularProjects(
       name: p.name,
       projectType: p.projectType,
       status: !p.vendorApiEnabled ? ("CLOSED" as const) : STATUS[p.status] ?? "PAUSED",
-      country: p.countryCode,
+      country: isoCountry(p.countryCode),
       language: languageOf(p.languageCode),
+      clientId: clientIds.get(p.clientId) ?? "CL-UNKNOWN",
       ir: p.ir,
       loi: p.loi,
       // per project, from this project's client CPI and the vendor's rule;
@@ -151,6 +232,7 @@ export async function regularProjects(
       currency: p.currency || "USD",
       nRequired: Math.max(0, (map?.quota ?? p.sampleSize) - done),
       completes: done,
+      entrants: startsBy.get(p.id) ?? 0,
       devices: { desktop: p.desktop, mobile: p.mobile, tablet: p.tablet },
       surveyLink: visible
         ? buildSupplierUrl({ uiBase: origin, projectCode: p.code, supplierCode: vendor.supplierCode, projectType: p.projectType })
@@ -158,14 +240,21 @@ export async function regularProjects(
       targeting,
       quotas: p.quotasEnabled
         ? quotas
-            .filter((q) => q.projectId === p.id)
-            .map((q) => ({
-              name: q.quotaName,
-              question: q.prescreenQuestionTitle,
-              target: q.targetCompletes,
-              completes: q.completes,
-              remaining: Math.max(0, q.targetCompletes - q.completes),
-            }))
+            .filter((q) => q.projectId === p.id && q.targetCompletes - q.completes > 0)
+            .map((q): VendorQuota => {
+              const pq = q.prescreenQuestionId ? questionById.get(q.prescreenQuestionId) : undefined;
+              const title = pq?.title || q.prescreenQuestionTitle || "";
+              return {
+                name: q.quotaName,
+                conditions: [
+                  { questionKey: questionKey(title), question: pq?.question || q.prescreenQuestionTitle, answers: [q.quotaName] },
+                ],
+                question: q.prescreenQuestionTitle,
+                target: q.targetCompletes,
+                completes: q.completes,
+                remaining: q.targetCompletes - q.completes,
+              };
+            })
         : [],
       updatedAt: (p.vendorApiChangedAt && p.vendorApiChangedAt > p.updatedAt ? p.vendorApiChangedAt : p.updatedAt).toISOString(),
     };
@@ -198,7 +287,7 @@ export async function routerProjects(
       countryCode: true, isLive: true, isB2B: true, targetingJson: true, updatedAt: true,
       project: {
         select: {
-          id: true, code: true, status: true, ir: true, loi: true, sampleSize: true, projectCpi: true,
+          id: true, code: true, status: true, ir: true, loi: true, sampleSize: true, projectCpi: true, clientId: true,
           vendorCpiOverride: true, mobile: true, tablet: true, desktop: true,
         },
       },
@@ -216,16 +305,22 @@ export async function routerProjects(
       })
     : [];
   const doneBy = new Map(completes.map((c) => [c.projectId, c._count._all]));
+  const [clientIds, startsBy] = await Promise.all([
+    maskedClientIds(routable.map((r) => r.project!.clientId)),
+    entrantsBy(prisma, ids),
+  ]);
 
   return routable.map((r) => {
     const p = r.project!;
     const locale = TOLUNA_LOCALES[r.countryCode] || `ENG-${r.countryCode}`;
     const live = r.isLive && p.status === "ACTIVE";
     const done = doneBy.get(p.id) ?? 0;
-    const targeting = safeJson<Array<{ label: string; value: string }>>(r.targetingJson, []).map((t) => ({
-      question: t.label,
-      answers: String(t.value).split(/,\s*/).filter(Boolean),
-    }));
+    const targeting = safeJson<Array<{ label: string; value: string }>>(r.targetingJson, []).map((t): VendorTargeting => {
+      const key = questionKey(t.label);
+      const answers = String(t.value).split(/,\s*/).filter(Boolean);
+      const ranges = isAgeKey(key) ? ageRanges(answers) : undefined;
+      return { questionKey: key, question: t.label, answers, ...(ranges ? { ranges } : {}) };
+    });
     return {
       projectId: p.code,
       type: "ROUTER" as const,
@@ -233,8 +328,9 @@ export async function routerProjects(
       name: `Survey ${p.code}`,
       projectType: "Router",
       status: live ? ("LIVE" as const) : r.isLive ? STATUS[p.status] ?? "PAUSED" : ("CLOSED" as const),
-      country: r.countryCode,
-      language: locale.slice(0, 3).toLowerCase() === "por" ? "pt" : "en",
+      country: isoCountry(r.countryCode),
+      language: ({ POR: "pt", SPA: "es", FRA: "fr", DEU: "de" } as Record<string, string>)[locale.slice(0, 3).toUpperCase()] ?? "en",
+      clientId: clientIds.get(p.clientId) ?? "CL-UNKNOWN",
       ir: p.ir,
       loi: p.loi,
       ...(() => {
@@ -244,6 +340,7 @@ export async function routerProjects(
       currency: "USD",
       nRequired: Math.max(0, p.sampleSize - done),
       completes: done,
+      entrants: startsBy.get(p.id) ?? 0,
       devices: { desktop: p.desktop, mobile: p.mobile, tablet: p.tablet },
       // one router link per country; the router picks the survey
       surveyLink: live ? `${origin}/router?l=${locale}&s=${rs.linkKey}&rid=[identifier]` : null,

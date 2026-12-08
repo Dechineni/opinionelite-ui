@@ -108,6 +108,11 @@ export async function GET(
       prescreenUrl.searchParams.set("recid", recid);
     }
 
+    // profile answers passed on the entry link (p_<questionKey>=answer)
+    for (const [k, v] of url.searchParams.entries()) {
+      if (k.toLowerCase().startsWith("p_")) prescreenUrl.searchParams.append(k, v);
+    }
+
     return NextResponse.redirect(prescreenUrl.toString(), 302);
   }
 

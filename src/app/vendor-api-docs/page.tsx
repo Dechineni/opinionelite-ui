@@ -59,7 +59,9 @@ const NAV = [
   ["auth", "Authentication"],
   ["endpoints", "Endpoints"],
   ["fields", "Project fields"],
+  ["questions", "Questions and answers"],
   ["respondents", "Sending respondents"],
+  ["redirects", "Redirect security"],
   ["sync", "Keeping in sync"],
   ["webhooks", "Webhooks"],
   ["recon", "Reconciliation"],
@@ -79,19 +81,24 @@ const PROJECT_EXAMPLE = `{
       "status": "LIVE",
       "country": "US",
       "language": "en",
+      "clientId": "CL-3F9A1C07B2",
       "ir": 40,
       "loi": 12,
       "cpi": 1.5,
       "currency": "USD",
       "nRequired": 180,
       "completes": 20,
+      "entrants": 410,
       "devices": { "desktop": true, "mobile": true, "tablet": true },
       "surveyLink": "https://opinion-elite.com/Survey?projectId=SR2934&supplierId=S10xx&id=[identifier]",
       "targeting": [
-        { "question": "What is your age?", "answers": ["25-34", "35-44"] }
+        { "questionKey": "AGE", "question": "What is your age?", "answers": ["25-34", "35-44"],
+          "answerCodes": ["25-34", "35-44"], "ranges": [{ "min": 25, "max": 34 }, { "min": 35, "max": 44 }] },
+        { "questionKey": "GENDER", "question": "What is your gender?", "answers": ["Female"], "answerCodes": ["2"] }
       ],
       "quotas": [
-        { "name": "Female", "question": "Gender", "target": 100, "completes": 12, "remaining": 88 }
+        { "name": "Female", "conditions": [{ "questionKey": "GENDER", "question": "What is your gender?", "answers": ["Female"] }],
+          "question": "GENDER", "target": 100, "completes": 12, "remaining": 88 }
       ],
       "updatedAt": "2026-12-02T07:41:10.000Z"
     }
@@ -117,9 +124,9 @@ const RECON_EXAMPLE = `{
   "count": 2,
   "respondents": [
     { "respondentId": "ABC-000123", "projectId": "SR2934", "status": "APPROVED",
-      "completedAt": "2026-11-28T10:02:00.000Z", "reconciledAt": "2026-12-01T09:00:00.000Z" },
+      "completedAt": "2026-11-28T10:02:00.000Z", "reconciledAt": "2026-12-01T09:00:00.000Z", "reason": null },
     { "respondentId": "ABC-000124", "projectId": "SR2934", "status": "REJECTED",
-      "completedAt": "2026-11-28T10:15:00.000Z", "reconciledAt": "2026-12-01T09:00:00.000Z" }
+      "completedAt": "2026-11-28T10:15:00.000Z", "reconciledAt": "2026-12-01T09:00:00.000Z", "reason": null }
   ]
 }`;
 
@@ -128,6 +135,42 @@ const WEBHOOK_EXAMPLE = `{
   "projectId": "SR2934",
   "occurredAt": "2026-12-02T09:15:00.000Z",
   "data": { }
+}`;
+
+const QUESTIONS_EXAMPLE = `{
+  "pipe": "Add p_<questionKey>=<code or label> to the entry link; join several answers with |. Age is a number of years.",
+  "library": [
+    { "profile": "Work Profile", "questions": [
+      { "questionKey": "STANDARD_INDUSTRY_HR", "question": "Which of the following best describes your role within human resources?",
+        "type": "single", "answers": [ { "code": "Recruitment/Talent Acquisition", "label": "Recruitment/Talent Acquisition" } ] }
+    ] }
+  ],
+  "router": {
+    "ENG-US": [
+      { "questionKey": "age", "question": "What is your age?", "type": "number", "askedTo": "everyone", "answers": [] },
+      { "questionKey": "gender", "question": "Gender", "type": "single", "askedTo": "everyone",
+        "answers": [ { "code": "2000246", "label": "Female" }, { "code": "2000247", "label": "Male" } ] }
+    ]
+  }
+}`;
+
+const HASH_EXAMPLE = `Redirect template you gave us:
+  https://yourpanel.example/complete?rid=[identifier]
+
+We send (one line):
+  https://yourpanel.example/complete?rid=ABC-000123&project_id=SR2934&cpi=1.50&hash=<64 hex>
+
+The hash is HMAC-SHA256, key = your webhook secret, message = everything before "&hash=":
+  https://yourpanel.example/complete?rid=ABC-000123&project_id=SR2934&cpi=1.50`;
+
+const HASH_VERIFY = `import crypto from "node:crypto";
+
+// fullUrl: the URL exactly as the respondent arrived (scheme, host, path, query)
+function isFromOpinionElite(fullUrl, secret) {
+  const m = fullUrl.match(/^(.*)[?&]hash=([0-9a-f]{64})$/);
+  if (!m) return false;
+  const expected = crypto.createHmac("sha256", secret).update(m[1]).digest("hex");
+  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(m[2]));
 }`;
 
 const VERIFY_EXAMPLE = `import crypto from "node:crypto";
@@ -186,10 +229,17 @@ export default function VendorApiDocs() {
             rows={[
               ["Supplier ID", <>Identifies your company in our links and reports (format <Code>S10xx</Code>). Already built into every link the API returns.</>],
               ["API key", <>Starts with <Code>oev_</Code>. Sent to you separately, once, by a secure channel.</>],
+              ["Secret", <>Your webhook secret. It signs webhooks and the <Code>hash</Code> on every redirect back to you.</>],
               ["Payout", <>The <Code>cpi</Code> field on each project is your payout per approved complete, under your agreement with us.</>],
               ["Currency", "USD"],
             ]}
           />
+          <p>
+            <b>Which projects you see.</b> Our project managers switch projects on for API vendors as they launch them,
+            so the feed fills during the working day; expect 200+ projects a day across countries, depending on
+            availability. An empty feed means nothing is switched on for you at that moment. Router projects appear
+            once your account is enabled for the router.
+          </p>
           <p>
             Treat your API key like a password: keep it on your servers, never in a browser, app or survey link. We store
             only a fingerprint of it and cannot show it again. If it is lost or exposed, ask us for a new one and we
@@ -224,7 +274,8 @@ export default function VendorApiDocs() {
               [<Code key="b">{"GET /projects/{projectId}"}</Code>, "One project, including when it is paused or closed"],
               [<Code key="c">{"GET /changes?since={ISO time}"}</Code>, "Projects published, updated, paused or closed since that time (up to 7 days back)"],
               [<Code key="d">GET /router-links</Code>, "One router link per country that has live surveys"],
-              [<Code key="e">{"GET /reconciliation?since={ISO time}"}</Code>, "Your completes approved or rejected since that time (up to 7 days back)"],
+              [<Code key="q">GET /questions</Code>, "The questions we target and set quotas on, with their keys and answer codes"],
+              [<Code key="e">{"GET /reconciliation?since={ISO time}"}</Code>, "Your completes approved or rejected since that time (up to 35 days back)"],
             ]}
           />
           <h3 className="pt-2 font-semibold text-slate-900">GET /projects</h3>
@@ -251,26 +302,45 @@ export default function VendorApiDocs() {
               [<Code key="1">projectId</Code>, "string", <>Our project ID (for example <Code>SR2934</Code>). Use it in reports and when you contact us</>],
               [<Code key="2">type</Code>, "REGULAR | ROUTER", "Regular study, or a masked survey reached through the router"],
               [<Code key="3">name</Code>, "string", <>Project name. Router projects show <Code>Survey SRxxxx</Code> only</>],
-              [<Code key="4">projectType</Code>, "string", "Single, Recontact, Router and similar"],
+              [<Code key="4">projectType</Code>, "string", "For information only; API projects are ad hoc"],
               [<Code key="5">status</Code>, "LIVE | PAUSED | CLOSED", <>Send traffic only while <Code>LIVE</Code></>],
-              [<Code key="6">country</Code>, "string", <>ISO country code, for example <Code>US</Code></>],
+              [<Code key="6">country</Code>, "string", <>ISO 3166 country code, for example <Code>US</Code>; the UK is <Code>GB</Code></>],
               [<Code key="7">language</Code>, "string", <>Language code, for example <Code>en</Code>, <Code>pt</Code></>],
+              [<Code key="7b">clientId</Code>, "string", "A stable, masked ID of the buyer behind the project (no name). Use it to cap surveys per buyer and track quality per buyer"],
               [<Code key="8">ir</Code>, "number", "Expected incidence rate, %"],
               [<Code key="9">loi</Code>, "number", "Expected length of interview, minutes"],
               [<Code key="10">cpi</Code>, "number", <b key="b">Your payout per approved complete</b>],
               [<Code key="11">clientCpi</Code>, "number", "Present only if your agreement includes it: the client CPI shown to you"],
               [<Code key="12">currency</Code>, "string", <>Currency of the CPI fields, usually <Code>USD</Code></>],
-              [<Code key="13">nRequired</Code>, "number", "Completes still needed"],
+              [<Code key="13">nRequired</Code>, "number", "Completes the project still needs in total (not your own allocation); it falls as any supplier completes"],
               [<Code key="14">completes</Code>, "number", "Completes so far, all suppliers"],
+              [<Code key="14b">entrants</Code>, "number", "Starts so far, all suppliers"],
               [<Code key="15">devices</Code>, "object", <><Code>desktop</Code>, <Code>mobile</Code>, <Code>tablet</Code>: true when that device is allowed</>],
               [<Code key="16">surveyLink</Code>, "string | null", <>Entry link with <Code>[identifier]</Code> to replace; <Code>null</Code> when not live</>],
-              [<Code key="17">targeting</Code>, "array", "Who qualifies: each item is a question and the answers that qualify"],
-              [<Code key="18">quotas</Code>, "array", <>Open quotas: <Code>name</Code>, <Code>question</Code>, <Code>target</Code>, <Code>completes</Code>, <Code>remaining</Code></>],
+              [<Code key="17">targeting</Code>, "array", <>Who qualifies. Each item: <Code>questionKey</Code>, <Code>question</Code>, <Code>answers</Code> (text) and, for regular projects, <Code>answerCodes</Code>. Age questions also carry <Code>ranges</Code>: <Code>{`{"min":25,"max":34}`}</Code>, with <Code>max: null</Code> for an open band such as 65+</>],
+              [<Code key="18">quotas</Code>, "array", <>Open quotas only: a full quota is removed from the list. Each has <Code>name</Code>, <Code>conditions</Code> (one per question; more than one for a nested quota such as Female 25-34), <Code>target</Code>, <Code>completes</Code>, <Code>remaining</Code>. A respondent fits a quota by matching every condition of it</>],
               [<Code key="19">b2b</Code>, "boolean", "Router projects only: true when the survey targets working professionals"],
               [<Code key="20">updatedAt</Code>, "string", "Last change to this project"],
             ]}
           />
           <p>Fields may be added over time; ignore any you do not use. Existing fields will not change meaning without notice.</p>
+        </Section>
+
+        <Section id="questions" title="Questions and answers">
+          <p>
+            Every question has a stable <Code>questionKey</Code>; match on it, not on the question text, which can be
+            worded differently between targeting, quotas and the screener. <Code>GET /questions</Code> lists our
+            question bank and the router&apos;s screening questions per country, with the answer codes and texts. The bank
+            is in English; router questions are in each country&apos;s language as our client supplies them.
+          </p>
+          <Pre>{QUESTIONS_EXAMPLE}</Pre>
+          <p>
+            <b>Skip questions you already know.</b> Add the answers to the entry link as{" "}
+            <Code>{"p_<questionKey>=<code or text>"}</Code> (any case; several answers joined with <Code>|</Code>; age as a
+            number of years). Those questions are filled in and not asked. A value that matches no answer is ignored and the
+            question is asked as usual. Example:{" "}
+            <Code>{"…/router?l=ENG-US&s=xxxx&rid=ABC-1&p_age=34&p_gender=Female"}</Code>
+          </p>
         </Section>
 
         <Section id="respondents" title="Sending respondents">
@@ -286,7 +356,7 @@ export default function VendorApiDocs() {
             safe in a URL, and keep the rest of the link exactly as returned.
           </p>
           <ul className="list-disc space-y-1 pl-6">
-            <li><b>Regular project:</b> use the project&apos;s <Code>surveyLink</Code>. One entry per respondent per project; a repeat entry with the same ID is blocked.</li>
+            <li><b>Regular project:</b> use the project&apos;s <Code>surveyLink</Code>. One entry per respondent per project; a repeat entry with the same ID is blocked. There is no rule across projects: the same respondent may take part in any number of different projects.</li>
             <li>
               <b>Router:</b> use the country link from <Code>/router-links</Code>. The respondent answers up to 13 short
               questions and is placed in the best-matching live survey. <b>The same respondent can use the router link
@@ -298,12 +368,28 @@ export default function VendorApiDocs() {
             head={["Outcome", "When", "Example"]}
             rows={[
               ["Complete", "Qualified and finished the survey", <Code key="1">https://yourpanel.example/complete?rid=[identifier]</Code>],
-              ["Terminate", "Screened out by us or by the client", <Code key="2">https://yourpanel.example/term?rid=[identifier]</Code>],
+              ["Terminate", "Screened out by our pre-screener, our fraud check or the client", <Code key="2">https://yourpanel.example/term?rid=[identifier]</Code>],
               ["Over quota", "Their quota or the survey was full", <Code key="3">https://yourpanel.example/oq?rid=[identifier]</Code>],
-              ["Quality terminate", "Failed a quality or fraud check", <Code key="4">https://yourpanel.example/qt?rid=[identifier]</Code>],
-              ["Survey closed", "The project closed before they entered", <Code key="5">https://yourpanel.example/closed?rid=[identifier]</Code>],
+              ["Quality terminate", "The client removed them for quality", <Code key="4">https://yourpanel.example/qt?rid=[identifier]</Code>],
+              ["Survey closed", "The project was paused or closed when they arrived", <Code key="5">https://yourpanel.example/closed?rid=[identifier]</Code>],
             ]}
           />
+          <p>Every outcome sends the respondent back to you with your ID, including those who leave at our pre-screener.</p>
+        </Section>
+
+        <Section id="redirects" title="Redirect security">
+          <p>
+            Every redirect back to you carries, after your own parameters, <Code>project_id</Code> (our project ID, for
+            router projects too), on completes <Code>cpi</Code> (your payout for that complete), and last{" "}
+            <Code>hash</Code>: the HMAC-SHA256, in lower-case hex, of the full URL before <Code>&amp;hash=</Code>, keyed
+            with your secret. Reject a redirect whose hash does not match.
+          </p>
+          <Pre>{HASH_EXAMPLE}</Pre>
+          <Pre>{HASH_VERIFY}</Pre>
+          <p>
+            Hash the URL exactly as it arrived, before decoding any parameter. If your template already has a{" "}
+            <Code>hash</Code> parameter of its own, tell us: ours replaces it.
+          </p>
         </Section>
 
         <Section id="sync" title="Keeping in sync">
@@ -317,7 +403,7 @@ export default function VendorApiDocs() {
             <li><Code>PAUSED</Code>, <Code>CLOSED</Code> or a <Code>surveyLink</Code> of <Code>null</Code> means <b>stop sending now</b>. <Code>LIVE</Code> again means you may resume.</li>
             <li>Once a day, reload <Code>GET /projects</Code> in full to catch anything missed.</li>
           </ol>
-          <p>Please poll no more often than once a minute per endpoint.</p>
+          <p>Poll each endpoint about once a minute at most; calls a few seconds closer together are fine.</p>
         </Section>
 
         <Section id="webhooks" title="Webhooks (optional)">
@@ -361,7 +447,10 @@ export default function VendorApiDocs() {
           <ul className="list-disc space-y-1 pl-6">
             <li>Match results to your records by <Code>respondentId</Code> (your ID) and <Code>projectId</Code>.</li>
             <li>Invoice approved completes at the <Code>cpi</Code> shown for that project when the respondent completed.</li>
-            <li>Pull <Code>/reconciliation</Code> at least weekly; each call looks back up to 7 days, so store the time of each pull.</li>
+            <li><Code>since</Code> filters on <Code>reconciledAt</Code> and looks back up to 35 days; store the time of each pull.</li>
+            <li>Rejections can arrive up to 7–9 days after a complete on regular projects, and up to 30 days on router projects.</li>
+            <li>A rejected complete can later be approved if the client agrees to keep it. It is then listed again, with the new status and a new <Code>reconciledAt</Code>.</li>
+            <li><Code>reason</Code> is reserved for a rejection reason code and is <Code>null</Code> for now.</li>
             <li>To dispute a rejection, send us the <Code>projectId</Code> and <Code>respondentId</Code> values; the dispute window follows your agreement with us.</li>
           </ul>
         </Section>

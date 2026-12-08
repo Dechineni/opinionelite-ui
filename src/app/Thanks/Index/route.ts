@@ -2,6 +2,7 @@ export const runtime = "edge";
 export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
+import { vendorRedirect } from "@/lib/vendor-api/redirects";
 import { getPrisma } from "@/lib/prisma";
 
 const isP2002 = (e: any) => {
@@ -937,6 +938,15 @@ export async function GET(req: Request) {
 
       if (tpl) {
         nextUrl = fillIdentifier(tpl, supplierIdent);
+        // API vendors: add project_id, cpi (completes) and the signed hash
+        if (r) {
+          nextUrl = await vendorRedirect(prisma, {
+            url: nextUrl,
+            supplier: supplierRecord.id,
+            projectId,
+            outcome: r,
+          });
+        }
       }
     }
 

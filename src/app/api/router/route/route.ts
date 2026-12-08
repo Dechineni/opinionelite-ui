@@ -11,6 +11,7 @@ export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
+import { vendorRedirect } from "@/lib/vendor-api/redirects";
 import {
   TOLUNA_GENDER_QID,
   birthDateForAge,
@@ -180,7 +181,14 @@ export async function POST(req: Request) {
 
     if (!picked) {
       const tpl = (rs && !rs.useVendorRedirects && rs.terminateUrl) || supplier?.terminateUrl || "";
-      return NextResponse.json({ redirectUrl: tpl ? fillIdentifier(tpl, session.rid) : null, noMatch: true });
+      const redirectUrl = tpl
+        ? await vendorRedirect(prisma, {
+            url: fillIdentifier(tpl, session.rid),
+            supplier: rs?.supplierId,
+            outcome: "TERMINATE",
+          })
+        : null;
+      return NextResponse.json({ redirectUrl, noMatch: true });
     }
 
     // track the entrant the same way supplier links do
