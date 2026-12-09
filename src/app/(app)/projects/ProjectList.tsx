@@ -51,7 +51,7 @@ export default function ProjectList() {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<ProjectStatus | "ALL">("ALL");
   const [page, setPage] = useState(1);
-  const pageSize = 10;
+  const pageSize = 100;
 
   const [rows, setRows] = useState<ApiProject[]>([]);
   const [total, setTotal] = useState(0);
