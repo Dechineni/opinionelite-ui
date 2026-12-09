@@ -365,6 +365,12 @@ export default function VendorApiDocs() {
               questions and is placed in the best-matching live survey. <b>The same respondent can use the router link
               again</b>: each time they are sent to a survey they have not tried yet.
             </li>
+            <li>
+              <b>Router studies with direct links</b> (if agreed for your account): each <Code>ROUTER</Code> study&apos;s{" "}
+              <Code>surveyLink</Code> goes straight to that study. The survey needs the respondent&apos;s age and gender;
+              add <Code>&amp;p_AGE=34&amp;p_GENDER=Female</Code> to the link so they are not asked again
+              (gender: Male/Female or M/F).
+            </li>
           </ul>
           <p><b>Redirects back to you.</b> We need these five URLs from you before go-live, each with <Code>[identifier]</Code> where your respondent ID goes:</p>
           <Table

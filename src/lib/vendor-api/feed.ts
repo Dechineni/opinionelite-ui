@@ -342,8 +342,13 @@ export async function routerProjects(
       completes: done,
       entrants: startsBy.get(p.id) ?? 0,
       devices: { desktop: p.desktop, mobile: p.mobile, tablet: p.tablet },
-      // one router link per country; the router picks the survey
-      surveyLink: live ? `${origin}/router?l=${locale}&s=${rs.linkKey}&rid=[identifier]` : null,
+      // one router link per country (the router picks the survey),
+      // or, for vendors that skip the router, the study's own link
+      surveyLink: !live
+        ? null
+        : vendor.routerDirectLinks
+          ? buildSupplierUrl({ uiBase: origin, projectCode: p.code, supplierCode: vendor.supplierCode })
+          : `${origin}/router?l=${locale}&s=${rs.linkKey}&rid=[identifier]`,
       targeting,
       quotas: [],
       b2b: r.isB2B,
