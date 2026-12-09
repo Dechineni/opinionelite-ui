@@ -70,7 +70,10 @@ const NAV = [
 
 const PROJECT_EXAMPLE = `{
   "vendor": "Your company",
+  "total": 1,
   "count": 1,
+  "offset": 0,
+  "nextOffset": null,
   "generatedAt": "2026-12-02T08:00:00.000Z",
   "projects": [
     {
@@ -158,10 +161,10 @@ const HASH_EXAMPLE = `Redirect template you gave us:
   https://yourpanel.example/complete?rid=[identifier]
 
 We send (one line):
-  https://yourpanel.example/complete?rid=ABC-000123&project_id=SR2934&cpi=1.50&hash=<64 hex>
+  https://yourpanel.example/complete?rid=ABC-000123&project_id=SR2934&client_id=CL-3F9A1C07B2&cpi=1.50&hash=<64 hex>
 
 The hash is HMAC-SHA256, key = your webhook secret, message = everything before "&hash=":
-  https://yourpanel.example/complete?rid=ABC-000123&project_id=SR2934&cpi=1.50`;
+  https://yourpanel.example/complete?rid=ABC-000123&project_id=SR2934&client_id=CL-3F9A1C07B2&cpi=1.50`;
 
 const HASH_VERIFY = `import crypto from "node:crypto";
 
@@ -270,7 +273,7 @@ export default function VendorApiDocs() {
           <Table
             head={["Method and path", "Returns"]}
             rows={[
-              [<Code key="a">GET /projects</Code>, <>All projects live for you now. Add <Code>?type=regular</Code> or <Code>?type=router</Code> for one kind</>],
+              [<Code key="a">GET /projects</Code>, <>All projects live for you now (router projects included, with no cap). Add <Code>?type=regular</Code> or <Code>?type=router</Code> for one kind, and <Code>limit</Code> / <Code>offset</Code> to page through a long list: <Code>total</Code> and <Code>nextOffset</Code> say what is left</>],
               [<Code key="b">{"GET /projects/{projectId}"}</Code>, "One project, including when it is paused or closed"],
               [<Code key="c">{"GET /changes?since={ISO time}"}</Code>, "Projects published, updated, paused or closed since that time (up to 7 days back)"],
               [<Code key="d">GET /router-links</Code>, "One router link per country that has live surveys"],
@@ -380,7 +383,8 @@ export default function VendorApiDocs() {
         <Section id="redirects" title="Redirect security">
           <p>
             Every redirect back to you carries, after your own parameters, <Code>project_id</Code> (our project ID, for
-            router projects too), on completes <Code>cpi</Code> (your payout for that complete), and last{" "}
+            router projects too), <Code>client_id</Code> (the same masked buyer ID as in the feed), on completes{" "}
+            <Code>cpi</Code> (your payout for that complete), and last{" "}
             <Code>hash</Code>: the HMAC-SHA256, in lower-case hex, of the full URL before <Code>&amp;hash=</Code>, keyed
             with your secret. Reject a redirect whose hash does not match.
           </p>
