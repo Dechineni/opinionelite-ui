@@ -16,7 +16,7 @@
 // strips the trailing hash parameter from the URL it received and compares.
 
 import type { PrismaClient } from "@prisma/client";
-import { loadVendorCpiSettings, vendorCpi } from "./cpi";
+import { loadVendorCpiSettings, routerVendorCpi, vendorCpi } from "./cpi";
 import { maskedClientId } from "./client-id";
 
 export type RedirectOutcome = "COMPLETE" | "TERMINATE" | "OVERQUOTA" | "QUALITYTERM" | "CLOSE";
@@ -116,12 +116,19 @@ export async function vendorRedirect(
     if (args.projectId) {
       const project = await prisma.project.findFirst({
         where: { OR: [{ id: args.projectId }, { code: args.projectId }] },
-        select: { code: true, clientId: true, projectCpi: true, vendorCpiOverride: true },
+        select: { code: true, clientId: true, projectCpi: true, vendorCpiOverride: true, apiSurveySelection: { select: { id: true } } },
       });
       if (project) {
         params.project_id = project.code;
         params.client_id = await maskedClientId(project.clientId);
-        if (outcome === "COMPLETE") {
+        if (outcome === "COMPLETE" && project.apiSurveySelection) {
+          // router (Toluna) study: router payout of the full client CPI
+          const rs = await prisma.routerSupplier.findUnique({
+            where: { supplierId: supplier.id },
+            select: { payoutType: true, payoutValue: true },
+          });
+          params.cpi = routerVendorCpi(Number(project.projectCpi) || 0, rs, project.vendorCpiOverride).cpi.toFixed(2);
+        } else if (outcome === "COMPLETE") {
           const settings = await loadVendorCpiSettings(prisma);
           const v = vendorCpi(
             Number(project.projectCpi) || 0,

@@ -10,7 +10,7 @@ import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
 import { isLoggedIn } from "@/lib/api-module/auth";
 import { vendorPayout } from "@/lib/api-module/router-db";
-import { loadVendorCpiSettings, vendorCpi } from "@/lib/vendor-api/cpi";
+import { loadVendorCpiSettings, routerVendorCpi, vendorCpi } from "@/lib/vendor-api/cpi";
 import { COUNTRIES } from "@/data/countries";
 
 const COUNTRY = new Map(COUNTRIES.map((c) => [c.code.toUpperCase(), c.name]));
@@ -190,9 +190,12 @@ export async function GET(req: Request) {
       const vName = vendorName.get(c.supplierCode) ?? c.supplierCode;
       const sid = supplierIdByCode.get(c.supplierCode) ?? "";
       const clientCpi = Number(c.project.projectCpi) || 0;
-      // API vendors: their CPI rule; then router payout; then the project mapping CPI
+      // API vendors: router payout on Toluna studies, else their CPI rule; then router payout; then the project mapping CPI
       const apiRule = ruleBySupplier.get(sid);
-      const rate = apiRule
+      const isRouterStudy = !!c.project.apiSurveySelection;
+      const rate = apiRule && isRouterStudy
+        ? routerVendorCpi(clientCpi, rsBySupplier.get(sid), c.project.vendorCpiOverride).cpi || null
+        : apiRule
         ? vendorCpi(
             clientCpi,
             {

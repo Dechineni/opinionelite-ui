@@ -12,10 +12,11 @@ function fakePrisma(extra: Record<string, any> = {}): any {
     supplier: { findFirst: async () => ({ id: "sup_eureka" }) },
     vendorApiAccess: { findUnique: async () => eurekaAccess },
     project: {
-      findFirst: async () => ({ code: "SR2934", clientId: "client_toluna_us", projectCpi: "4.00", vendorCpiOverride: null }),
+      findFirst: async () => extra.project ?? ({ code: "SR2934", clientId: "client_toluna_us", projectCpi: "4.00", vendorCpiOverride: null, apiSurveySelection: null }),
       findMany: async () => extra.projects ?? [],
     },
     apiSetting: { findUnique: async () => null },
+    routerSupplier: { findUnique: async () => extra.routerSupplier ?? null },
     projectSupplierMap: { findMany: async () => [] },
     prescreenQuestion: { findMany: async () => extra.questions ?? [] },
     projectQuota: { findMany: async () => extra.quotas ?? [] },
@@ -54,6 +55,20 @@ describe("Eureka redirect", () => {
     expect(new URL(url).searchParams.get("cpi")).toBeNull();
     expect(new URL(url).searchParams.get("project_id")).toBe("SR2934");
     expect(await verifySignedUrl(url, SECRET)).toBe(true);
+  });
+
+  it("Toluna study complete: cpi 2.00 (50% of the full $4), regular rule not used", async () => {
+    const proj = { code: "SR5000", clientId: "client_toluna_us", projectCpi: "4.00", vendorCpiOverride: null, apiSurveySelection: { id: "sel1" } };
+    const url = await vendorRedirect(fakePrisma({ project: proj, routerSupplier: { payoutType: "PERCENT", payoutValue: "50" } }), {
+      url: "https://eureka.example/complete?rid=EUR-3", supplier: "S1028", projectId: "SR5000", outcome: "COMPLETE",
+    });
+    expect(new URL(url).searchParams.get("cpi")).toBe("2.00");
+    expect(await verifySignedUrl(url, SECRET)).toBe(true);
+    // no router payout typed yet -> still 50%
+    const url2 = await vendorRedirect(fakePrisma({ project: proj }), {
+      url: "https://eureka.example/complete?rid=EUR-4", supplier: "S1028", projectId: "SR5000", outcome: "COMPLETE",
+    });
+    expect(new URL(url2).searchParams.get("cpi")).toBe("2.00");
   });
 
   it("a supplier without a Vendor API key gets its URL unchanged", async () => {
@@ -125,17 +140,17 @@ describe("Eureka router (Toluna) studies", () => {
     },
   }));
   const p = fakePrisma();
-  p.routerSupplier = { findUnique: async () => ({ enabled: true, linkKey: "EurKey12" }) };
+  p.routerSupplier = { findUnique: async () => ({ enabled: true, linkKey: "EurKey12", payoutType: "PERCENT", payoutValue: "50" }) };
   p.apiSurveySelection = { findMany: async (args: any) => selections.slice(0, args.take) };
   p.supplierEntry.groupBy = async () => [];
 
-  it("lists every study (no 1,000 cap), masked, with Eureka's CPI", async () => {
+  it("lists every study (no 1,000 cap), masked, full client CPI shown, paid 50%", async () => {
     const list = await routerProjects(p, vendor, "https://opinion-elite.com");
     expect(list).toHaveLength(1500);
     const s = list[0];
     expect(s.name).toBe("Survey SR5000");
-    expect(s.cpi).toBe(1);
-    expect(s.clientCpi).toBe(2);
+    expect(s.cpi).toBe(2);
+    expect(s.clientCpi).toBe(4);
     expect(s.clientId).toMatch(/^CL-[0-9A-F]{10}$/);
     expect(s.surveyLink).toBe("https://opinion-elite.com/router?l=ENG-US&s=EurKey12&rid=[identifier]");
     expect(list[1].country).toBe("GB");

@@ -14,7 +14,7 @@ import { buildSupplierUrl } from "@/lib/supplier-url";
 import { MIN_ROUTER_CPI, TOLUNA_LOCALES } from "@/lib/api-module/router";
 import { safeJson } from "@/lib/api-module/router-db";
 import type { VendorContext } from "./keys";
-import { loadVendorCpiSettings, vendorCpi } from "./cpi";
+import { loadVendorCpiSettings, routerVendorCpi, vendorCpi } from "./cpi";
 import { maskedClientId } from "./client-id";
 import { ageRanges, isAgeKey, isoCountry, questionKey, type AgeRange } from "./targeting";
 
@@ -333,8 +333,9 @@ export async function routerProjects(
       ir: p.ir,
       loi: p.loi,
       ...(() => {
-        const v = vendorCpi(Number(p.projectCpi) || 0, vendor, settings, p.vendorCpiOverride);
-        return v.shownClientCpi != null ? { cpi: v.cpi, clientCpi: v.shownClientCpi } : { cpi: v.cpi };
+        // Toluna studies: full client CPI shown, vendor paid its router payout (default 50%)
+        const v = routerVendorCpi(Number(p.projectCpi) || 0, rs, p.vendorCpiOverride);
+        return { cpi: v.cpi, clientCpi: v.shownClientCpi };
       })(),
       currency: "USD",
       nRequired: Math.max(0, p.sampleSize - done),

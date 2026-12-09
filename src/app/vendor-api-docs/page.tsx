@@ -313,7 +313,7 @@ export default function VendorApiDocs() {
               [<Code key="8">ir</Code>, "number", "Expected incidence rate, %"],
               [<Code key="9">loi</Code>, "number", "Expected length of interview, minutes"],
               [<Code key="10">cpi</Code>, "number", <b key="b">Your payout per approved complete</b>],
-              [<Code key="11">clientCpi</Code>, "number", "Present only if your agreement includes it: the client CPI shown to you"],
+              [<Code key="11">clientCpi</Code>, "number", "Present only if your agreement includes it: the client CPI shown to you. Router studies (type ROUTER) always show the full client CPI"],
               [<Code key="12">currency</Code>, "string", <>Currency of the CPI fields, usually <Code>USD</Code></>],
               [<Code key="13">nRequired</Code>, "number", "Completes the project still needs in total (not your own allocation); it falls as any supplier completes"],
               [<Code key="14">completes</Code>, "number", "Completes so far, all suppliers"],

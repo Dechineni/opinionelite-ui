@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { vendorCpi } from "./cpi";
+import { routerVendorCpi, vendorCpi } from "./cpi";
 
 const settings = { defaultPayoutPct: 30 };
 const standard = { cpiMode: "STANDARD", payoutPct: null, shownClientCpiPct: 50 };
@@ -48,5 +48,19 @@ describe("Eureka: sees 50% of client CPI, paid 50% of that", () => {
   });
   it("a fixed vendor CPI on the project still wins", () => {
     expect(vendorCpi(4, eureka, settings, "1.25")).toMatchObject({ cpi: 1.25, shownClientCpi: 2, overridden: true });
+  });
+});
+
+describe("Toluna (router) studies: full client CPI shown, paid 50%", () => {
+  const rs = { payoutType: "PERCENT", payoutValue: "50" };
+  it("$4 -> sees $4, gets $2", () => {
+    expect(routerVendorCpi(4, rs)).toEqual({ cpi: 2, shownClientCpi: 4, overridden: false });
+    expect(routerVendorCpi(3.33, rs)).toMatchObject({ cpi: 1.67, shownClientCpi: 3.33 });
+  });
+  it("blank router payout -> 50%; fixed $ payout; project override wins", () => {
+    expect(routerVendorCpi(4, null).cpi).toBe(2);
+    expect(routerVendorCpi(4, { payoutType: "PERCENT", payoutValue: "0" }).cpi).toBe(2);
+    expect(routerVendorCpi(4, { payoutType: "FIXED", payoutValue: "1.5" }).cpi).toBe(1.5);
+    expect(routerVendorCpi(4, rs, "1.25")).toMatchObject({ cpi: 1.25, shownClientCpi: 4, overridden: true });
   });
 });
