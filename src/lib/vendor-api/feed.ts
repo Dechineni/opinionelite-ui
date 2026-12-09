@@ -14,8 +14,8 @@ import { buildSupplierUrl } from "@/lib/supplier-url";
 import { MIN_ROUTER_CPI, TOLUNA_LOCALES } from "@/lib/api-module/router";
 import { safeJson } from "@/lib/api-module/router-db";
 import type { VendorContext } from "./keys";
-import { loadVendorCpiSettings, vendorCpi } from "./cpi";
-import { sha256Hex } from "./keys";
+import { loadVendorCpiSettings, routerVendorCpi, vendorCpi } from "./cpi";
+import { maskedClientId } from "./client-id";
 import { ageRanges, isAgeKey, isoCountry, questionKey, type AgeRange } from "./targeting";
 
 export type VendorTargeting = {
@@ -92,9 +92,7 @@ const languageOf = (code: string) => {
 /** Masked, stable client ID: never the client's name or our database id. */
 async function maskedClientIds(ids: Array<string | null | undefined>): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  for (const id of new Set(ids.filter(Boolean) as string[])) {
-    out.set(id, `CL-${(await sha256Hex(`oe-client:${id}`)).slice(0, 10).toUpperCase()}`);
-  }
+  for (const id of new Set(ids.filter(Boolean) as string[])) out.set(id, await maskedClientId(id));
   return out;
 }
 
@@ -282,7 +280,8 @@ export async function routerProjects(
       ...(opts.since ? { updatedAt: { gt: opts.since } } : {}),
     },
     orderBy: { updatedAt: "desc" },
-    take: 1000,
+    // every router (Toluna) study; a country has a few thousand at most
+    take: 10000,
     select: {
       countryCode: true, isLive: true, isB2B: true, targetingJson: true, updatedAt: true,
       project: {
@@ -334,8 +333,9 @@ export async function routerProjects(
       ir: p.ir,
       loi: p.loi,
       ...(() => {
-        const v = vendorCpi(Number(p.projectCpi) || 0, vendor, settings, p.vendorCpiOverride);
-        return v.shownClientCpi != null ? { cpi: v.cpi, clientCpi: v.shownClientCpi } : { cpi: v.cpi };
+        // Toluna studies: full client CPI shown, vendor paid its router payout (default 50%)
+        const v = routerVendorCpi(Number(p.projectCpi) || 0, rs, p.vendorCpiOverride);
+        return { cpi: v.cpi, clientCpi: v.shownClientCpi };
       })(),
       currency: "USD",
       nRequired: Math.max(0, p.sampleSize - done),
