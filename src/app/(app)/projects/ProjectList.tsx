@@ -141,10 +141,10 @@ export default function ProjectList() {
                 <td className="px-4 py-3 text-right">LOI</td>
                 <td className="px-4 py-3 text-right">IR%</td>
                 <td className="px-4 py-3 text-right">Entrants</td>
-                <td className="px-4 py-3 text-right">In Progress</td>
                 <td className="px-4 py-3 text-right">C</td>
                 <td className="px-4 py-3 text-right">T</td>
                 <td className="px-4 py-3 text-right">Q</td>
+                <td className="px-4 py-3 text-right">In Progress</td>
                 <td className="px-4 py-3 text-right">D</td>
                 <td className="px-4 py-3 text-right">CPI</td>
               </tr>
@@ -176,10 +176,10 @@ export default function ProjectList() {
                     <td className="px-4 py-3 text-right">{r.loi}</td>
                     <td className="px-4 py-3 text-right">{r.ir}</td>
                     <td className="px-4 py-3 text-right">{r.entrants ?? 0}</td>
-                    <td className="px-4 py-3 text-right">{r.inProgress ?? 0}</td>
                     <td className="px-4 py-3 text-right">{r.c ?? 0}</td>
                     <td className="px-4 py-3 text-right">{r.t ?? 0}</td>
                     <td className="px-4 py-3 text-right">{r.q ?? 0}</td>
+                    <td className="px-4 py-3 text-right">{r.inProgress ?? 0}</td>
                     <td className="px-4 py-3 text-right">{r.d ?? 0}</td>
                     <td className="px-4 py-3 text-right">{r.projectCpi}</td>
                   </tr>
