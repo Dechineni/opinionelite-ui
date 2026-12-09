@@ -141,9 +141,9 @@ export async function GET(
             summary: summarize(totals._sum.targetCompletes ?? 0, totals._sum.completes ?? 0),
             pagination: meta,
         }, { headers: NO_STORE_HEADERS });
-    } catch (e: any) {
+    } catch (e: unknown) {
         return NextResponse.json(
-            { error: "Failed to load quotas", details: String(e?.message || e) },
+            { error: "Failed to load quotas", details: String(typeof e === "object" && e !== null && "message" in e ? e.message || e : e) },
             { status: 400, headers: NO_STORE_HEADERS },
         );
     }
@@ -206,11 +206,11 @@ export async function DELETE(
             }
         );
     }
-    catch (e: any) {
+    catch (e: unknown) {
         return NextResponse.json(
             {
                 error: "Failed to delete selected quotas",
-                details: String(e?.message || e),
+                details: String(typeof e === "object" && e !== null && "message" in e ? e.message || e : e),
             },
             {
                 status: 400,

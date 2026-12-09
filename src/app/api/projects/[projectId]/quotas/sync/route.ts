@@ -201,13 +201,13 @@ export async function POST(
                 headers: NO_STORE_HEADERS,
             }
         );
-    } catch (e: any) {
+    } catch (e: unknown) {
         return NextResponse.json(
             {
                 error:
                     "Failed to sync mapped options",
                 detail: String(
-                    e?.message || e
+                    typeof e === "object" && e !== null && "message" in e ? e.message || e : e
                 ),
             },
             {

@@ -112,6 +112,20 @@ type Pagination = {
     totalProjectQuotas: number;
 };
 
+type QuotaRow = {
+    id: string;
+    quotaName: string;
+    status: string;
+    targetCompletes: number;
+    quotaPercent: number;
+    totalAccesses: number;
+    prescreenClicks: number;
+    completes: number;
+    terminates: number;
+    overQuotas: number;
+    oeOverQuotas: number;
+};
+
 type QuotaQuery = { page: number; pageSize: number; search: string; status: string };
 
 export default function QuotasPanel({ projectId }: { projectId: string }) {
@@ -124,7 +138,7 @@ function ProjectQuotas({ projectId }: { projectId: string }) {
     const [query, setQuery] = useState<QuotaQuery>({ page: 1, pageSize: 10, search: "", status: "ALL" });
     const [searchInput, setSearchInput] = useState("");
     const [refreshVersion, setRefreshVersion] = useState(0);
-    const [quotas, setQuotas] = useState<any[]>([]);
+    const [quotas, setQuotas] = useState<QuotaRow[]>([]);
     const [pagination, setPagination] = useState<Pagination>({ page: 1, pageSize: 10, totalItems: 0, totalPages: 0, totalProjectQuotas: 0 });
     const [loadedKey, setLoadedKey] = useState("");
     const [loadError, setLoadError] = useState("");
