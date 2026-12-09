@@ -2095,6 +2095,21 @@ export const LIBRARY_QUESTIONS: Record<LibraryProfileKey, LibraryQuestion[]> = {
 
   personal: [
     {
+      key: "standard_age_1",
+      title: "STANDARD_AGE",
+      question: "What is your age?",
+      controlType: "RADIO",
+      options: [
+        { label: "Under 18" },
+        { label: "18-24" },
+        { label: "25-34" },
+        { label: "35-44" },
+        { label: "45-54" },
+        { label: "55-64" },
+        { label: "65+" },
+      ],
+    },
+    {
         key: "standard_hispanic_1",
         title: "STANDARD_HISPANIC",
         question:

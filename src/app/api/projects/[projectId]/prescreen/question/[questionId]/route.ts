@@ -4,17 +4,12 @@ export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
+import { patchOptions, syncOptions } from "@/lib/prescreen-options";
 
 const NO_STORE_HEADERS = {
   "Cache-Control": "no-store, max-age=0",
   Pragma: "no-cache",
 };
-
-function optKey(label: unknown, value: unknown) {
-  const l = String(label ?? "").trim().toLowerCase();
-  const v = String(value ?? "").trim().toLowerCase();
-  return v || l; // prefer value; fallback to label
-}
 
 export async function GET(
   _req: Request,
@@ -79,84 +74,10 @@ export async function PATCH(
         "optionId" in b.options[0];
 
       if (looksLikePatch) {
-        // Patch existing options by id
-        await Promise.all(
-          b.options.map((o: any) =>
-            prisma.prescreenOption.update({
-              where: { id: String(o.optionId) },
-              data: {
-                label: o.label !== undefined ? String(o.label) : undefined,
-                value: o.value !== undefined ? String(o.value) : undefined,
-                sortOrder:
-                  o.sortOrder !== undefined ? Number(o.sortOrder) : undefined,
-                enabled:
-                  o.enabled !== undefined ? Boolean(o.enabled) : undefined,
-                validate:
-                  o.validate !== undefined ? Boolean(o.validate) : undefined,
-                quota: o.quota !== undefined ? Number(o.quota) : undefined,
-              },
-            })
-          )
-        );
+        await patchOptions(prisma as any, questionId, b.options);
       } else {
-        // ✅ Replace-all options BUT preserve enabled/validate/quota if not provided by UI
-        const existing = await prisma.prescreenOption.findMany({
-          where: { questionId },
-          select: {
-            id: true,
-            label: true,
-            value: true,
-            enabled: true,
-            validate: true,
-            quota: true,
-          },
-        });
-
-        const existingMap = new Map<string, any>();
-        for (const ex of existing) {
-          existingMap.set(optKey(ex.label, ex.value), ex);
-        }
-
-        // Delete all then recreate (keeping non-transactional approach)
-        await prisma.prescreenOption.deleteMany({ where: { questionId } });
-
-        for (let i = 0; i < b.options.length; i++) {
-          const o = b.options[i];
-
-          const label = String(o?.label ?? o);
-          const value = String(o?.value ?? o?.label ?? o);
-          const sortOrder =
-            o?.sortOrder !== undefined && o?.sortOrder !== null
-              ? Number(o.sortOrder)
-              : i;
-
-          const ex = existingMap.get(optKey(label, value));
-
-          const enabled =
-            o?.enabled !== undefined ? Boolean(o.enabled) : ex?.enabled ?? false;
-
-          const validate =
-            o?.validate !== undefined
-              ? Boolean(o.validate)
-              : ex?.validate ?? false;
-
-          const quota =
-            o?.quota !== undefined
-              ? Number(o.quota)
-              : ex?.quota ?? 0;
-
-          await prisma.prescreenOption.create({
-            data: {
-              questionId,
-              label,
-              value,
-              sortOrder,
-              enabled,
-              validate,
-              quota: Number.isFinite(quota) ? quota : 0,
-            },
-          });
-        }
+        // keep ids of options with the same label; insert new; delete removed
+        await syncOptions(prisma as any, questionId, b.options);
       }
     }
 
