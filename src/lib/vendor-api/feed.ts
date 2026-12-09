@@ -347,7 +347,7 @@ export async function routerProjects(
       surveyLink: !live
         ? null
         : vendor.routerDirectLinks
-          ? buildSupplierUrl({ uiBase: origin, projectCode: p.code, supplierCode: vendor.supplierCode })
+          ? buildSupplierUrl({ uiBase: origin, projectCode: p.code, supplierCode: vendor.supplierCode, projectType: "Router" })
           : `${origin}/router?l=${locale}&s=${rs.linkKey}&rid=[identifier]`,
       targeting,
       quotas: [],
