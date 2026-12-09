@@ -1,6 +1,6 @@
 "use client"
 
-import React, {useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { RefreshCw, Plus, Info, Search, Trash2, Grip, MoreVertical, GripVertical } from "lucide-react";
 
@@ -104,125 +104,183 @@ function ValidationDialog({
     );
 }
 
+type Pagination = {
+    page: number;
+    pageSize: number;
+    totalItems: number;
+    totalPages: number;
+    totalProjectQuotas: number;
+};
+
+type QuotaRow = {
+    id: string;
+    quotaName: string;
+    status: string;
+    targetCompletes: number;
+    quotaPercent: number;
+    totalAccesses: number;
+    prescreenClicks: number;
+    completes: number;
+    terminates: number;
+    overQuotas: number;
+    oeOverQuotas: number;
+};
+
+type QuotaQuery = { page: number; pageSize: number; search: string; status: string };
+
 export default function QuotasPanel({ projectId }: { projectId: string }) {
+    // A project change must discard page, selection, edits and pending reads.
+    return <ProjectQuotas key={projectId} projectId={projectId} />;
+}
+
+function ProjectQuotas({ projectId }: { projectId: string }) {
     const [activeTab, setActiveTab] = useState("quotas");
-
-    const [quotas, setQuotas] = useState<any[]>([]);
-    const [loading, setLoading] = useState(true);
-
-    const [summary, setSummary] = useState({
-        totalTargetCompletes: 0,
-        totalCompletes: 0,
-        percentage: 0,
-    });
-
+    const [query, setQuery] = useState<QuotaQuery>({ page: 1, pageSize: 10, search: "", status: "ALL" });
+    const [searchInput, setSearchInput] = useState("");
+    const [refreshVersion, setRefreshVersion] = useState(0);
+    const [quotas, setQuotas] = useState<QuotaRow[]>([]);
+    const [pagination, setPagination] = useState<Pagination>({ page: 1, pageSize: 10, totalItems: 0, totalPages: 0, totalProjectQuotas: 0 });
+    const [loadedKey, setLoadedKey] = useState("");
+    const [loadError, setLoadError] = useState("");
+    const [mutating, setMutating] = useState(false);
+    const mutationLock = useRef(false);
+    const requestSequence = useRef(0);
+    const [summary, setSummary] = useState({ totalTargetCompletes: 0, totalCompletes: 0, percentage: 0 });
     const router = useRouter();
+    const [selectedQuotaIds, setSelectedQuotaIds] = useState<string[]>([]);
+    const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+    const [successMessage, setSuccessMessage] = useState("");
+    const [successOpen, setSuccessOpen] = useState(false);
+    const [validationMessage, setValidationMessage] = useState("");
+    const [validationOpen, setValidationOpen] = useState(false);
 
-    const [ selectedQuotaIds, setSelectedQuotaIds ] = useState<string[]>([]);
-    const [statusFilter, setStatusFilter] = useState("ALL");
-    const [ confirmDeleteOpen, setConfirmDeleteOpen ] = useState(false);
-    const [ successMessage, setSuccessMessage] = useState("");
-    const [ successOpen, setSuccessOpen] = useState(false);
-    const [ validationMessage, setValidationMessage] = useState("");
-    const [ validationOpen, setValidationOpen] = useState(false);
+    const queryString = new URLSearchParams({
+        page: String(query.page), pageSize: String(query.pageSize),
+        search: query.search, status: query.status,
+    }).toString();
+    const requestKey = `${queryString}:${refreshVersion}`;
+    const searchPending = searchInput.trim() !== query.search;
+    const loading = searchPending || loadedKey !== requestKey;
+    const canAct = !loading && !loadError && !mutating;
 
-    const toggleQuotaSelection = (quotaId: string) => {
-        setSelectedQuotaIds((prev) =>
-            prev.includes(quotaId)
-                ? prev.filter((id) => id !== quotaId)
-                : [...prev, quotaId]
-        );
+    useEffect(() => {
+        if (!searchPending) return;
+        const timer = window.setTimeout(() => {
+            setLoadedKey("");
+            setConfirmDeleteOpen(false);
+            setQuery(prev => ({ ...prev, search: searchInput.trim(), page: 1 }));
+        }, 350);
+        return () => window.clearTimeout(timer);
+    }, [searchInput, searchPending]);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        const sequence = ++requestSequence.current;
+        setSelectedQuotaIds([]);
+        setLoadError("");
+        const isCurrent = () => !controller.signal.aborted && sequence === requestSequence.current;
+        async function load() {
+            try {
+                const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/quotas?${queryString}`, {
+                    cache: "no-store", signal: controller.signal,
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data?.details || data?.error || "Failed to load quotas");
+                if (!Array.isArray(data?.items) || !data?.pagination || !data?.summary) {
+                    throw new Error("Invalid paginated quota response");
+                }
+                if (!isCurrent()) return;
+                setQuotas(data.items);
+                setPagination(data.pagination);
+                setSummary(data.summary);
+            } catch (error) {
+                if (!isCurrent()) return;
+                setQuotas([]);
+                setLoadError(error instanceof Error ? error.message : "Failed to load quotas");
+            } finally {
+                if (isCurrent()) setLoadedKey(requestKey);
+            }
+        }
+        void load();
+        return () => controller.abort();
+    }, [projectId, queryString, requestKey]);
+
+    const changeQuery = (changes: Partial<QuotaQuery>) => {
+        if (mutationLock.current) return;
+        setSelectedQuotaIds([]);
+        const next = { ...query, ...changes, search: searchInput.trim() };
+        if (JSON.stringify(next) === JSON.stringify(query)) return;
+        setConfirmDeleteOpen(false);
+        setLoadedKey("");
+        setQuery(next);
     };
 
-    const loadQuotas = async () => {
-        try {
-            setLoading(true);
-            const response = await fetch(`/api/projects/${projectId}/quotas`,
-                {
-                    cache: "no-store",
-                }
-            );
-            const data = await response.json();
-            setQuotas(
-                Array.isArray(data?.items) ? data.items : []
-            );
-            setSummary({
-                totalTargetCompletes: data?.summary?.totalTargetCompletes ?? 0,
-                totalCompletes: data?.summary?.totalCompletes ?? 0,
-                percentage: data?.summary?.percentage ?? 0,
-            });
-        } catch (error) {
-            console.error("Error loading quotas:", error);
-        } finally {
-            setLoading(false);
-        }
+    const reload = () => {
+        setSelectedQuotaIds([]);
+        setConfirmDeleteOpen(false);
+        setLoadedKey("");
+        // Respect the actual server page after a clamped response.
+        if (!loading && !loadError) setQuery(prev => ({ ...prev, page: pagination.page }));
+        setRefreshVersion(prev => prev + 1);
+    };
+
+    const toggleQuotaSelection = (quotaId: string) => {
+        if (!canAct || mutationLock.current) return;
+        setSelectedQuotaIds(prev => prev.includes(quotaId)
+            ? prev.filter(id => id !== quotaId) : [...prev, quotaId]);
     };
 
     const deleteSelectedQuotas = async () => {
+        if (!canAct || mutationLock.current) return;
+        const visibleIds = new Set(quotas.map(quota => quota.id));
+        const quotaIds = selectedQuotaIds.filter(id => visibleIds.has(id));
+        if (!quotaIds.length) { setConfirmDeleteOpen(false); return; }
+        mutationLock.current = true;
+        setMutating(true);
         try {
-            const response = await fetch(`/api/projects/${projectId}/quotas`, {
-                method: "DELETE",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({ quotaIds: selectedQuotaIds })
+            const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/quotas`, {
+                method: "DELETE", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ quotaIds }),
             });
-
             const data = await response.json();
-            if (!response.ok) {
-                throw new Error(
-                    data?.message ||
-                    data?.error ||
-                    "Failed to delete selected quotas");
-            }
-
-            setSelectedQuotaIds([]);
-            setConfirmDeleteOpen(false);
+            if (!response.ok) throw new Error(data?.message || data?.error || "Failed to delete selected quotas");
             setSuccessMessage("Selected quotas deleted successfully.");
             setSuccessOpen(true);
-            await loadQuotas();
-        } catch (e: any) {
-            window.alert(e?.message || "Failed to delete selected quotas");
+        } catch (error) {
+            window.alert(error instanceof Error ? error.message : "Failed to delete selected quotas");
+        } finally {
             setConfirmDeleteOpen(false);
+            reload();
+            mutationLock.current = false;
+            setMutating(false);
         }
     };
 
     const updateTargetCompletes = async (quotaId: string, value: number) => {
+        if (!canAct || mutationLock.current) return;
+        mutationLock.current = true;
+        setMutating(true);
         try {
-            const response = await fetch(`/api/projects/${projectId}/quotas/${quotaId}`, {
-                method: "PATCH",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({ targetCompletes: value })
+            const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/quotas/${encodeURIComponent(quotaId)}`, {
+                method: "PATCH", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ targetCompletes: value }),
             });
-
             const data = await response.json();
-            if (!response.ok) {
-                throw new Error(
-                    data?.message ||
-                    data?.error ||
-                    "Failed to update target completes"
-                );
-            }
-
-            await loadQuotas();
-        } catch (e: any) {
-            window.alert(e?.message || "Failed to update target completes");
+            if (!response.ok) throw new Error(data?.message || data?.error || "Failed to update target completes");
+        } catch (error) {
+            window.alert(error instanceof Error ? error.message : "Failed to update target completes");
+        } finally {
+            // Refresh even after failure: a server write may already have committed.
+            reload();
+            mutationLock.current = false;
+            setMutating(false);
         }
     };
 
-    const filteredQuotas = quotas.filter((quota) => {
-        if (statusFilter === "ALL") {
-            return true;
-        }
-
-        return quota.status === statusFilter;
-    });
-
-    useEffect(() => {
-        loadQuotas();
-    }, [projectId]);
+    const firstRow = pagination.totalItems === 0 ? 0 : (pagination.page - 1) * pagination.pageSize + 1;
+    const lastRow = pagination.totalItems === 0 ? 0 : firstRow + quotas.length - 1;
+    const pageNumbers = Array.from({ length: Math.min(5, pagination.totalPages) }, (_, i) =>
+        Math.max(1, Math.min(pagination.page - 2, pagination.totalPages - 4)) + i);
 
     return(
         <div className="quotas-main-container rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -241,7 +299,8 @@ export default function QuotasPanel({ projectId }: { projectId: string }) {
                 <div className="flex items-center gap-3">
                     <button
                         type="button"
-                        onClick={loadQuotas}
+                        onClick={() => { if (!mutationLock.current) reload(); }}
+                        disabled={loading || mutating}
                         className="flex items-center justify-center gap-1.5 w-[100px] h-[35px] rounded-md border border-gray-300 bg-white text-sm font-medium cursor-pointer"
                     >
                         <RefreshCw size={15} />
@@ -250,7 +309,8 @@ export default function QuotasPanel({ projectId }: { projectId: string }) {
 
                     <button
                         type="button"
-                        onClick={() => router.push(`/projects/projectdetail?id=${projectId}&tab=prescreen`)}
+                        disabled={mutating}
+                        onClick={() => { if (!mutationLock.current) router.push(`/projects/projectdetail?id=${projectId}&tab=prescreen`); }}
                         className="flex items-center gap-1.5 h-[35px] px-4 rounded-md bg-blue-600 text-white text-sm font-medium cursor-pointer"
                     >
                         <Plus size={16} />
@@ -301,12 +361,24 @@ export default function QuotasPanel({ projectId }: { projectId: string }) {
                             type="text"
                             className="flex-1 text-sm outline-none"
                             placeholder="Search quotas..."
+                            aria-label="Search quotas"
+                            maxLength={200}
+                            value={searchInput}
+                            disabled={mutating}
+                            onChange={(e) => {
+                                if (mutationLock.current) return;
+                                setSelectedQuotaIds([]);
+                                setConfirmDeleteOpen(false);
+                                setSearchInput(e.target.value);
+                            }}
                         />
                     </div>
 
                     <select
-                        value={statusFilter}
-                        onChange={(e) => setStatusFilter(e.target.value)}
+                        value={query.status}
+                        aria-label="Quota status"
+                        disabled={mutating}
+                        onChange={(e) => changeQuery({ status: e.target.value, page: 1 })}
                         className="flex items-center h-[35px] w-[120px] rounded-md border border-gray-300 px-3">
                         <option value="ALL" className="text-sm">All Status</option>
                         <option value="Open" className="text-sm">Open</option>
@@ -316,9 +388,9 @@ export default function QuotasPanel({ projectId }: { projectId: string }) {
                     <div className="ml-5 flex gap-1.5">
                         <button
                             type="button"
-                            disabled={selectedQuotaIds.length === 0}
+                            disabled={!canAct || selectedQuotaIds.length === 0}
                             onClick={() => {
-                                if (selectedQuotaIds.length > 0) {
+                                if (canAct && !mutationLock.current && selectedQuotaIds.length > 0) {
                                     setConfirmDeleteOpen(true);
                                 }
                             }}
@@ -352,8 +424,11 @@ export default function QuotasPanel({ projectId }: { projectId: string }) {
                             <tr className="text-left text-gray-700">
                                 <th className="px-3 py-3">
                                     <input type="checkbox"
-                                        checked={quotas.length > 0 && selectedQuotaIds.length === quotas.length}
+                                        aria-label="Select all quotas on this page"
+                                         disabled={!canAct || quotas.length === 0}
+                                         checked={canAct && quotas.length > 0 && quotas.every(quota => selectedQuotaIds.includes(quota.id))}
                                         onChange={(e) => {
+                                            if (!canAct || mutationLock.current) return;
                                             if (e.target.checked) {
                                                 setSelectedQuotaIds(quotas.map((quota) => quota.id));
                                             } else {
@@ -385,22 +460,26 @@ export default function QuotasPanel({ projectId }: { projectId: string }) {
                                         Loading quotas...
                                     </td>
                                 </tr>
-                            ) : filteredQuotas.length === 0 ? (
+                            ) : loadError ? (
+                                <tr><td colSpan={14} role="alert" className="text-center py-4 text-red-600">{loadError} — use Refresh to retry.</td></tr>
+                            ) : quotas.length === 0 ? (
                                 <tr>
                                     <td colSpan={14} className="text-center py-4">
-                                        No quotas synced yet. Use the Sync action from
-                                        the Prescreen tab to create quotas from mapped
-                                        options.
+                                        {pagination.totalProjectQuotas === 0
+                                            ? "No quotas synced yet. Use the Sync action from the Prescreen tab to create quotas from mapped options."
+                                            : "No quotas match your search or status filter."}
                                     </td>
                                 </tr>
                             ) : (
-                                 filteredQuotas.map((quota, index) => (
+                                 quotas.map((quota, index) => (
                                     <tr
                                         key={quota.id}
                                         className="border-b border-gray-200"
                                     >
                                          <td className="px-3 py-4">
                                              <input type="checkbox"
+                                                 aria-label={`Select ${quota.quotaName}`}
+                                                 disabled={!canAct}
                                                  checked={selectedQuotaIds.includes(quota.id)}
                                                  onChange={() =>
                                                      toggleQuotaSelection(quota.id)
@@ -413,7 +492,7 @@ export default function QuotasPanel({ projectId }: { projectId: string }) {
                                         />
                                     </td>
 
-                                    <td className="px-3 py-4">{index + 1}</td>
+                                    <td className="px-3 py-4">{firstRow + index}</td>
 
                                     <td className="px-3 py-4">
                                         <span className="font-medium text-blue-600 cursor-pointer">
@@ -437,9 +516,27 @@ export default function QuotasPanel({ projectId }: { projectId: string }) {
                                             type="number"
                                             min={0}
                                             step={1}
+                                            aria-label={`Target completes for ${quota.quotaName}`}
+                                            disabled={!canAct}
                                             defaultValue={quota.targetCompletes ?? 0}
                                             onBlur={(e) => {
-                                                const value = Math.max(0, parseInt(e.target.value || "0", 10));
+                                                const previous = quota.targetCompletes ?? 0;
+                                                const raw = e.target.value.trim();
+                                                const value = Number(raw);
+                                                if (!raw || !Number.isInteger(value) || value < 0 || value > 2147483647) {
+                                                    e.target.value = String(previous);
+                                                    setValidationMessage("Target Completes must be a non-negative whole number within the supported range.");
+                                                    setValidationOpen(true);
+                                                    return;
+                                                }
+                                                if (value === previous) {
+                                                    e.target.value = String(previous);
+                                                    return;
+                                                }
+                                                if (!canAct || mutationLock.current) {
+                                                    e.target.value = String(previous);
+                                                    return;
+                                                }
                                                 if (value < quota.completes) {
                                                     setValidationMessage(`Target Completes cannot be less than the current Completes (${quota.completes})`);
                                                     setValidationOpen(true);
@@ -508,29 +605,36 @@ export default function QuotasPanel({ projectId }: { projectId: string }) {
             </div>
 
             {/* Pagination Section */}
-            <div className="flex items-center justify-between border border-t-0 border-slate-200 rounded-b-lg px-4 py-3 text-sm bg-white">
-                <div className="text-gray-500">
-                    Showing 1 to 7 of 7 quotas
+            <div className="flex flex-wrap items-center justify-between gap-2 border border-t-0 border-slate-200 rounded-b-lg px-4 py-3 text-sm bg-white">
+                <div className="text-gray-500" aria-live="polite">
+                    {loading ? "Loading quotas..." : loadError ? "Quota results unavailable" :
+                        `Showing ${firstRow} to ${lastRow} of ${pagination.totalItems} quotas`}
                 </div>
-
-                <div className="flex items-center gap-3">
-                    <button className="w-8 h-8 border rounded text-gray-400">
-                        ‹
-                    </button>
-
-                    <button className="w-8 h-8 border rounded bg-blue-50 border-blue-600 text-blue-600 font-medium">
-                        1
-                    </button>
-
-                    <button className="w-8 h-8 border rounded text-gray-400">
-                        ›
-                    </button>
-
-                    <select className="h-8 border rounded px-2">
-                        <option>10 / page</option>
+                <div className="flex flex-wrap items-center gap-2">
+                    <button aria-label="Previous page" type="button"
+                        disabled={!canAct || pagination.page <= 1}
+                        onClick={() => changeQuery({ page: pagination.page - 1 })}
+                        className="w-8 h-8 border rounded disabled:opacity-40">‹</button>
+                    {!loading && !loadError && pageNumbers.map(page => (
+                        <button key={page} type="button" aria-label={`Page ${page}`}
+                            aria-current={pagination.page === page ? "page" : undefined}
+                            disabled={!canAct || pagination.page === page}
+                            onClick={() => changeQuery({ page })}
+                            className={`min-w-8 h-8 px-1 border rounded ${pagination.page === page ? "bg-blue-50 border-blue-600 text-blue-600 font-medium" : "disabled:opacity-40"}`}>
+                            {page}
+                        </button>
+                    ))}
+                    <button aria-label="Next page" type="button"
+                        disabled={!canAct || pagination.page >= pagination.totalPages}
+                        onClick={() => changeQuery({ page: pagination.page + 1 })}
+                        className="w-8 h-8 border rounded disabled:opacity-40">›</button>
+                    <select aria-label="Quotas per page" value={query.pageSize} disabled={mutating}
+                        onChange={e => changeQuery({ pageSize: Number(e.target.value), page: 1 })}
+                        className="h-8 border rounded px-2">
+                        {[10, 25, 50].map(size => <option key={size} value={size}>{size} / page</option>)}
                     </select>
                 </div>
-            </div>  
+            </div>
             <ConfirmDialog
                 open={confirmDeleteOpen}
                 message="Do you want to Delete?"
