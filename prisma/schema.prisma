@@ -603,6 +603,8 @@ model VendorApiAccess {
   regularEnabled Boolean   @default(true)
   /// see client API projects (masked) through the router
   routerEnabled  Boolean   @default(true)
+  /// client API (Toluna) studies: give each study's own link instead of the router link
+  routerDirectLinks Boolean @default(false)
   /// STANDARD: vendor sees only its CPI = payoutPct% of the client CPI
   /// SHARED:   vendor also sees a client CPI = shownClientCpiPct% of the real one,
   ///           and its CPI = payoutPct% of that shown client CPI

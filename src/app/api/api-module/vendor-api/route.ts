@@ -40,6 +40,7 @@ export async function GET(req: Request) {
         enabled: a?.enabled ?? false,
         regularEnabled: a?.regularEnabled ?? true,
         routerEnabled: a?.routerEnabled ?? true,
+        routerDirectLinks: a?.routerDirectLinks ?? false,
         routerSupplier: routerBy.has(s.id) ? (routerBy.get(s.id) ? "on" : "off") : "none",
         cpiMode: a?.cpiMode ?? "STANDARD",
         payoutPct: a?.payoutPct == null ? null : Number(a.payoutPct),
@@ -134,6 +135,7 @@ export async function POST(req: Request) {
         enabled: b.enabled !== false,
         regularEnabled: b.regularEnabled !== false,
         routerEnabled: b.routerEnabled !== false,
+        routerDirectLinks: b.routerDirectLinks === true,
         webhookUrl: webhookUrl || null,
       },
     });

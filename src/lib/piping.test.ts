@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchChoice, matchChoices, pipedAge, pipedParams, readPiped } from "./piping";
+import { matchChoice, matchChoices, pipedAge, pipedGender, pipedParams, readPiped } from "./piping";
 
 const gender = [
   { code: "2000246", label: "Female" },
@@ -37,5 +37,16 @@ describe("answers on the entry link", () => {
     expect(pipedAge("9")).toBeNull();
     expect(pipedAge("34.5")).toBeNull();
     expect(pipedAge("abc")).toBeNull();
+  });
+});
+
+describe("gender on the entry link (direct links to client API studies)", () => {
+  it("text, letters and client codes", () => {
+    expect(pipedGender("Female")).toBe("Female");
+    expect(pipedGender(" m ")).toBe("Male");
+    expect(pipedGender("2000247")).toBe("Female");
+    expect(pipedGender("Hombre")).toBe("Male");
+    expect(pipedGender("other")).toBe("");
+    expect(pipedGender("")).toBe("");
   });
 });

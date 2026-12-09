@@ -61,3 +61,11 @@ export function pipedAge(raw: string): number | null {
   const n = Number(String(raw).trim());
   return Number.isInteger(n) && n >= 10 && n <= 110 ? n : null;
 }
+
+/** "Male" / "Female" from a piped gender (text, M/F, or the client's answer code), else "". */
+export function pipedGender(raw: string): "Male" | "Female" | "" {
+  const v = norm(raw);
+  if (/^(male|man|m|homme|hombre|masculino|männlich|2000246)$/.test(v)) return "Male";
+  if (/^(female|woman|f|w|femme|mujer|femenino|feminino|weiblich|2000247)$/.test(v)) return "Female";
+  return "";
+}

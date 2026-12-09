@@ -159,3 +159,36 @@ describe("Eureka router (Toluna) studies", () => {
     expect(/toluna|brand tracker|123456/i.test(JSON.stringify(list))).toBe(false);
   });
 });
+
+describe("Eureka skips the router: each Toluna study has its own link", () => {
+  const vendor: any = {
+    supplierId: "sup_eureka", supplierCode: "S1028", regularEnabled: true, routerEnabled: true, routerDirectLinks: true,
+    cpiMode: "SHARED", payoutPct: 50, shownClientCpiPct: 50,
+  };
+  const p = fakePrisma();
+  p.routerSupplier = { findUnique: async () => ({ enabled: true, linkKey: "EurKey12", payoutType: "PERCENT", payoutValue: "50" }) };
+  p.apiSurveySelection = {
+    findMany: async () => [
+      {
+        countryCode: "US", isLive: true, isB2B: false, updatedAt: new Date(), targetingJson: "[]",
+        project: { id: "p1", code: "SR5001", status: "ACTIVE", ir: 30, loi: 10, sampleSize: 50, projectCpi: "4.00",
+          clientId: "client_toluna_us", vendorCpiOverride: null, mobile: true, tablet: true, desktop: true },
+      },
+    ],
+  };
+  p.supplierEntry.groupBy = async () => [];
+
+  it("direct study link, same CPI, still masked", async () => {
+    const [s] = await routerProjects(p, vendor, "https://opinion-elite.com");
+    expect(s.surveyLink).toBe("https://opinion-elite.com/Survey?projectId=SR5001&supplierId=S1028&id=[identifier]");
+    expect(s.cpi).toBe(2);
+    expect(s.clientCpi).toBe(4);
+    expect(/\/router|toluna/i.test(JSON.stringify(s))).toBe(false);
+  });
+
+  it("other vendors keep the router link", async () => {
+    const [s] = await routerProjects(p, { ...vendor, routerDirectLinks: false }, "https://opinion-elite.com");
+    expect(s.surveyLink).toBe("https://opinion-elite.com/router?l=ENG-US&s=EurKey12&rid=[identifier]");
+  });
+});
+

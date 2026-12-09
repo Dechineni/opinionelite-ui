@@ -7,7 +7,7 @@ import ApiShell, { Modal, Toggle, api, ui } from "../ApiShell";
 
 type Vendor = {
   supplierId: string; code: string; name: string; apiVendor: boolean; hasKey: boolean; keyPrefix: string | null;
-  enabled: boolean; regularEnabled: boolean; routerEnabled: boolean; routerSupplier: "on" | "off" | "none";
+  enabled: boolean; regularEnabled: boolean; routerEnabled: boolean; routerDirectLinks?: boolean; routerSupplier: "on" | "off" | "none";
   cpiMode: "STANDARD" | "SHARED"; payoutPct: number | null; shownClientCpiPct: number;
   webhookUrl: string; hasWebhookSecret: boolean; lastUsedAt: string | null;
 };
@@ -241,6 +241,9 @@ function Vendors() {
             <Toggle checked={edit.enabled} onChange={(v) => setEdit({ ...edit, enabled: v })} label="API access on" />
             <Toggle checked={edit.regularEnabled} onChange={(v) => setEdit({ ...edit, regularEnabled: v })} label="Show regular projects switched on for vendors" />
             <Toggle checked={edit.routerEnabled} onChange={(v) => setEdit({ ...edit, routerEnabled: v })} label="Show client API projects (masked, through the router)" />
+            {edit.routerEnabled ? (
+              <Toggle checked={!!edit.routerDirectLinks} onChange={(v) => setEdit({ ...edit, routerDirectLinks: v })} label="Skip the router: give each client API study its own link" />
+            ) : null}
             <div className="rounded-lg border p-3">
               <div className="mb-2 text-sm font-semibold text-slate-800">CPI for this vendor (per project, from each project&apos;s client CPI)</div>
               <label className="mb-2 block text-sm">
