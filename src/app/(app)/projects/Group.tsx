@@ -1,6 +1,7 @@
 "use client";
 export const runtime = 'edge';
 
+import { managerOptions } from "@/lib/project-managers";
 import React, { useEffect, useMemo, useState } from "react";
 import { COUNTRIES, getLanguagesForCountry } from "@/data/countries";
 import { useClientsLite } from "@/hooks/useClientsLite";
@@ -345,14 +346,16 @@ export default function GroupProjectForm() {
             </div>
             <div className="col-span-12 xl:col-span-3">
               <Label required>Project Manager</Label>
-              <Input
-                // was: type="email" — allow names or emails
-                type="text"
+              <Select
                 value={form.childManager}
                 onChange={(e) => update("childManager", e.target.value)}
-                placeholder="e.g. DemoManager or manager@company.com"
                 required
-              />
+              >
+                <option value="">Select project manager</option>
+                {managerOptions(form.childManager).map((n) => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
+              </Select>
             </div>
             <div className="col-span-12 xl:col-span-3">
               <Label required>Project Category</Label>
