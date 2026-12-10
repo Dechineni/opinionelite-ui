@@ -11,6 +11,7 @@ import ProjectStatusControl from "./ProjectStatusControl";
 import VendorApiToggle from "./VendorApiToggle";
 import ProjectReportPanel from "./ProjectReportPanel";
 import QuotasPanel from "./QuotasPanel";
+import ProjectActivityChart from "./ProjectActivityChart";
 import { getProjectTabs } from "@/lib/project-tabs";
 
 function fmt(n: number | null | undefined, d = 2) {
@@ -93,7 +94,6 @@ export default async function ProjectDetail({
     href,
     active,
     children,
-    color = active ? "bg-emerald-600" : "bg-slate-900",
   }: {
     href: string;
     active: boolean;
@@ -102,7 +102,10 @@ export default async function ProjectDetail({
   }) => (
     <Link
       href={href}
-      className={`rounded-md px-3 py-2 text-sm text-white ${color} ${active ? "" : "text-white/80"}`}
+      aria-current={active ? "page" : undefined}
+      className={`whitespace-nowrap rounded-md px-3.5 py-2 text-sm font-medium transition ${
+        active ? "bg-white text-emerald-700 shadow-sm" : "text-slate-600 hover:text-slate-900"
+      }`}
       prefetch={false}
     >
       {children}
@@ -116,37 +119,48 @@ export default async function ProjectDetail({
 
   return (
     <div className="space-y-4">
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Link
-              href={backHref}
-              className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50"
-            >
-              ← Back
-            </Link>
-            <div className="text-lg font-semibold">
-              {code} : {name}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span
-              className={`h-3 w-3 rounded-full ${status === "CLOSED" ? "bg-red-500" : "bg-emerald-500"
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+          <Link
+            href={backHref}
+            className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+          >
+            ← Back
+          </Link>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-slate-700">
+                {code}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${
+                  status === "CLOSED"
+                    ? "bg-red-50 text-red-700"
+                    : status === "ACTIVE"
+                      ? "bg-emerald-50 text-emerald-700"
+                      : "bg-slate-100 text-slate-600"
                 }`}
-            />
-            <span className="text-sm font-semibold text-slate-800">
-              {code} : {name}
-            </span>
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    status === "CLOSED" ? "bg-red-500" : status === "ACTIVE" ? "bg-emerald-500" : "bg-slate-400"
+                  }`}
+                />
+                {status === "CLOSED" ? "Closed" : status === "ACTIVE" ? "Active" : "Inactive"}
+              </span>
+            </div>
+            <h1 className="mt-1 truncate text-xl font-semibold text-slate-900">{name}</h1>
+            <div className="text-sm text-slate-500">
+              {client?.name || "—"} · {countryCode} · {languageCode}
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center justify-between">
-          <div className="flex gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <nav className="flex gap-1 overflow-x-auto rounded-lg bg-slate-100 p-1">
             <Tab
               href={`/projects/projectdetail?id=${qid}&tab=detail&from=${fromQs}`}
               active={tab === "detail"}
-              color="bg-emerald-600"
             >
               Project Detail
             </Tab>
@@ -184,8 +198,9 @@ export default async function ProjectDetail({
             >
               Project Report
             </Tab>
-          </div>
+          </nav>
 
+          <div className="flex flex-wrap items-center gap-2">
           {tab !== "prescreen" && (
             <VendorApiToggle
               projectId={projectId}
@@ -200,6 +215,7 @@ export default async function ProjectDetail({
               initialStatus={preScreenstatus}
             />
           )}
+          </div>
         </div>
       </div>
 
@@ -221,43 +237,58 @@ export default async function ProjectDetail({
         <QuotasPanel projectId={projectId} />
       ):
        (
-        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="mb-4 flex justify-end">
-            <Link
-              href={`/projects/edit/single?id=${qid}`}
-              className="rounded-md border border-emerald-600 px-3 py-1.5 text-sm font-medium text-emerald-700 hover:bg-emerald-50"
-            >
-              Edit
-            </Link>
-          </div>
+        <div className="space-y-4">
+          <SupplierMappedSummary projectId={projectId} />
 
-          <div className="grid grid-cols-2 gap-y-3 gap-x-10">
-            <Row l="Project Code" r={code} />
-            <Row l="Client Code" r={client?.code || "—"} />
-            <Row l="Project Name" r={name} />
-            <Row l="Client Name" r={client?.name || "—"} />
-            <Row l="Project Type" r={projectType || "Adhocs"} />
-            <Row l="Project Category" r={category} />
-            <Row l="Country" r={countryCode} />
-            <Row l="LOI (Min)" r={String(loi)} />
-            <Row l="Language" r={languageCode} />
-            <Row l="IR (%)" r={fmt(ir)} />
-            <Row l="Sample Size" r={String(sampleSize)} />
-            <Row l="Start Date" r={dateStr(startDate)} />
-            <Row l="End Date" r={dateStr(endDate)} />
-            <Row l="Project CPI" r={fmt(Number(projectCpi))} />
-            <Row l="Currency" r={currency} />
-            <Row l="Supplier CPI" r={fmt(Number(supplierCpi))} />
-          </div>
+          <ProjectActivityChart projectId={projectId} />
 
-          <div className="mt-6">
-            <div className="mb-1 font-medium">Description</div>
-            <div className="rounded-md border border-slate-200 p-3 text-sm">{description || "—"}</div>
-          </div>
+          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-base font-semibold text-slate-900">Project details</h3>
+              <Link
+                href={`/projects/edit/single?id=${qid}`}
+                className="rounded-lg border border-emerald-600 px-3 py-1.5 text-sm font-medium text-emerald-700 hover:bg-emerald-50"
+              >
+                Edit
+              </Link>
+            </div>
 
-          <div className="mt-6 grid gap-6">
-            <div>
-              <div className="mb-2 text-base font-semibold">Project Filter</div>
+            <div className="grid gap-4 lg:grid-cols-3">
+              <InfoGroup title="Project">
+                <Field l="Project Code" r={code} mono />
+                <Field l="Project Name" r={name} />
+                <Field l="Project Type" r={projectType || "Adhocs"} />
+                <Field l="Project Category" r={category} />
+                <Field l="Country" r={countryCode} />
+                <Field l="Language" r={languageCode} />
+              </InfoGroup>
+              <InfoGroup title="Client & commercials">
+                <Field l="Client Code" r={client?.code || "—"} mono />
+                <Field l="Client Name" r={client?.name || "—"} />
+                <Field l="Project CPI" r={fmt(Number(projectCpi))} />
+                <Field l="Supplier CPI" r={fmt(Number(supplierCpi))} />
+                <Field l="Currency" r={currency} />
+              </InfoGroup>
+              <InfoGroup title="Fieldwork">
+                <Field l="Sample Size" r={String(sampleSize)} />
+                <Field l="LOI (Min)" r={String(loi)} />
+                <Field l="IR (%)" r={fmt(ir)} />
+                <Field l="Start Date" r={dateStr(startDate)} />
+                <Field l="End Date" r={dateStr(endDate)} />
+              </InfoGroup>
+            </div>
+
+            <div className="mt-5">
+              <div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-slate-500">Description</div>
+              <div className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm text-slate-800">
+                {description || "—"}
+              </div>
+            </div>
+          </section>
+
+          <div className="grid gap-4 lg:grid-cols-3">
+            <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
+              <h3 className="mb-3 text-base font-semibold text-slate-900">Project filters</h3>
               <Toggles
                 items={[
                   ["Prescreen", preScreen],
@@ -271,71 +302,83 @@ export default async function ProjectDetail({
                   ["Speeder", speeder ? `Yes${speederDepth ? `: ${speederDepth}` : ""}` : "No"],
                 ]}
               />
-            </div>
-              <div>
-                <div className="mb-2 text-base font-semibold">Device Filter</div>
-                <Toggles items={[["Mobile Study", mobile], ["Tablet Study", tablet], ["Desktop Study", desktop]]} />
-              </div>
-            </div>
-
-            <SupplierMappedSummary projectId={projectId} />
-
-            <div className="mt-8">
-              <div className="mb-2 text-base font-semibold">Redirect Links</div>
-              <div className="grid gap-3 text-sm">
-                <RedirectRow label="Complete Status" href={buildThanksUrl(10)} />
-                <RedirectRow label="Terminate Status" href={buildThanksUrl(20)} />
-                <RedirectRow label="Over Quota Status" href={buildThanksUrl(40)} />
-                <RedirectRow label="Quality Term Status" href={buildThanksUrl(30)} />
-                <RedirectRow label="Survey Close Status" href={buildThanksUrl(70)} />
-              </div>
-            </div>
+            </section>
+            <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h3 className="mb-3 text-base font-semibold text-slate-900">Devices</h3>
+              <Toggles items={[["Mobile Study", mobile], ["Tablet Study", tablet], ["Desktop Study", desktop]]} />
+            </section>
           </div>
+
+          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <h3 className="mb-3 text-base font-semibold text-slate-900">Redirect links</h3>
+            <div className="divide-y divide-slate-100 text-sm">
+              <RedirectRow label="Complete Status" href={buildThanksUrl(10)} />
+              <RedirectRow label="Terminate Status" href={buildThanksUrl(20)} />
+              <RedirectRow label="Over Quota Status" href={buildThanksUrl(40)} />
+              <RedirectRow label="Quality Term Status" href={buildThanksUrl(30)} />
+              <RedirectRow label="Survey Close Status" href={buildThanksUrl(70)} />
+            </div>
+          </section>
+        </div>
         )}
     </div>
   );
 }
 
-function Row({ l, r }: { l: string; r: React.ReactNode }) {
+function InfoGroup({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[160px_1fr] text-sm">
-      <div className="text-slate-500">{l}</div>
-      <div> : {r}</div>
+    <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-4">
+      <div className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">{title}</div>
+      <dl className="space-y-2">{children}</dl>
+    </div>
+  );
+}
+
+function Field({ l, r, mono }: { l: string; r: React.ReactNode; mono?: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 text-sm">
+      <dt className="text-slate-500">{l}</dt>
+      <dd className={`text-right font-medium text-slate-900 ${mono ? "font-mono" : ""}`}>{r}</dd>
     </div>
   );
 }
 
 function Toggles({ items }: { items: [string, any][] }) {
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {items.map(([k, v]) => (
-        <div key={k} className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={!!v && v !== "No"} readOnly />
-          <span>
+    <div className="flex flex-wrap gap-2">
+      {items.map(([k, v]) => {
+        const on = !!v && v !== "No";
+        return (
+          <span
+            key={k}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm ${
+              on ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-white text-slate-500"
+            }`}
+          >
+            <span aria-hidden>{on ? "✓" : "–"}</span>
             {k}
-            {typeof v === "string" ? ` — ${v}` : ""}
+            {typeof v === "string" && on && v.includes(":") ? <span className="text-emerald-700/80">({v.replace(/^Yes:?\s*/, "") || "Yes"})</span> : null}
+            <span className="sr-only">{on ? "on" : "off"}</span>
           </span>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
 
 function RedirectRow({ label, href }: { label: string; href: string }) {
   return (
-    <div className="grid grid-cols-[180px_1fr] items-center gap-2">
-      <div className="text-slate-600">{label}</div>
-      <div className="flex items-center gap-2">
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="truncate text-emerald-700 hover:underline"
-          title={href}
-        >
-          {href}
-        </a>
-      </div>
+    <div className="grid grid-cols-1 gap-1 py-2.5 sm:grid-cols-[180px_1fr] sm:items-center">
+      <div className="text-slate-500">{label}</div>
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="truncate font-mono text-xs text-emerald-700 hover:underline"
+        title={href}
+      >
+        {href}
+      </a>
     </div>
   );
 }

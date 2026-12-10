@@ -78,7 +78,7 @@ export default function SupplierMappedSummary({
   projectId: string;
 }) {
   const [open, setOpen] =
-    useState(false);
+    useState(true);
 
   const [rows, setRows] =
     useState<SupplierRow[]>([]);
@@ -256,25 +256,30 @@ export default function SupplierMappedSummary({
   );
 
   return (
-    <div className="mt-8">
+    <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
       <button
         type="button"
         onClick={() =>
           setOpen((value) => !value)
         }
-        className="flex w-full items-center justify-between rounded-md bg-indigo-50 px-4 py-2 text-left"
+        aria-expanded={open}
+        className="flex w-full items-center gap-3 px-5 py-4 text-left"
       >
-        <span className="font-semibold text-slate-900">
-          {open
-            ? "Supplier Mapped ▾"
-            : "Supplier Mapped ▸"}
+        <span className="text-base font-semibold text-slate-900">
+          Vendors
+        </span>
+        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+          {rows.length}
+        </span>
+        <span className="ml-auto text-sm text-slate-500">
+          {open ? "Hide ▴" : "Show ▾"}
         </span>
       </button>
 
       {open && (
-        <div className="mt-4 overflow-auto rounded-lg border border-slate-200">
+        <div className="overflow-auto border-t border-slate-200">
           <table className="min-w-full text-left text-sm">
-            <thead className="bg-slate-800 text-white">
+            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="w-16 px-4 py-2">
                   S.No.
@@ -524,6 +529,6 @@ export default function SupplierMappedSummary({
           </table>
         </div>
       )}
-    </div>
+    </section>
   );
 }
