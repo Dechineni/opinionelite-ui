@@ -53,7 +53,9 @@ describe("Thanks/Return DRAKO compatibility", () => {
     vi.stubEnv("DRAKO_SUPPLIER_CODE", "S1010");
     mocks.findFirst.mockResolvedValue(supplier);
     mocks.fillIdentifier.mockImplementation((tpl: string, id: string) => tpl.replace("[identifier]", id));
-    mocks.vendorRedirect.mockImplementation(async ({ url }: { url: string }) => url);
+    mocks.vendorRedirect.mockImplementation(
+  async (...args: [unknown, { url: string }]) => args[1].url
+);
     ({ GET } = await import("./route"));
   });
 
