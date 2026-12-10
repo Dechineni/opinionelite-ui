@@ -306,9 +306,6 @@ export default function ApiProjectList({
                   Entrants
                 </td>
 
-                <td className="px-4 py-3 text-right">
-                  In Progress
-                </td>
 
                 <td className="px-4 py-3 text-right">
                   C
@@ -320,6 +317,9 @@ export default function ApiProjectList({
 
                 <td className="px-4 py-3 text-right">
                   Q
+                </td>
+                <td className="px-4 py-3 text-right">
+                  In Progress
                 </td>
 
                 <td className="px-4 py-3 text-right">
@@ -419,10 +419,6 @@ export default function ApiProjectList({
                     </td>
 
                     <td className="px-4 py-3 text-right">
-                      {row.inProgress ?? 0}
-                    </td>
-
-                    <td className="px-4 py-3 text-right">
                       {row.c ?? 0}
                     </td>
 
@@ -432,6 +428,10 @@ export default function ApiProjectList({
 
                     <td className="px-4 py-3 text-right">
                       {row.q ?? 0}
+                    </td>
+
+                    <td className="px-4 py-3 text-right">
+                      {row.inProgress ?? 0}
                     </td>
 
                     <td className="px-4 py-3 text-right">
