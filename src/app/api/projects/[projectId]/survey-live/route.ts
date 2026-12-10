@@ -218,8 +218,8 @@ export async function GET(
       },
     });
 
-    if (surveyRedirectRecid?.recid) {
-      effectiveRecid = surveyRedirectRecid.recid;
+    if (surveyRedirectRecid?.recid?.trim()) {
+      effectiveRecid = surveyRedirectRecid.recid.trim();
     } else {
       const respondentRecid = await prisma.respondent.findFirst({
         where: {
@@ -235,8 +235,8 @@ export async function GET(
         },
       });
 
-      if (respondentRecid?.recid) {
-        effectiveRecid = respondentRecid.recid;
+      if (respondentRecid?.recid?.trim()) {
+        effectiveRecid = respondentRecid.recid.trim();
       } else if (supplierId) {
         const supplierEntryRecid = await prisma.supplierEntry.findFirst({
           where: {
@@ -252,8 +252,8 @@ export async function GET(
           },
         });
 
-        if (supplierEntryRecid?.recid) {
-          effectiveRecid = supplierEntryRecid.recid;
+        if (supplierEntryRecid?.recid?.trim()) {
+          effectiveRecid = supplierEntryRecid.recid.trim();
         }
       }
     }

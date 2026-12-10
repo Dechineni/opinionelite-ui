@@ -3,6 +3,7 @@ export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
+import { isUsableExternalId } from "@/lib/identifiers";
 
 function buildTerminateUrl(origin: string) {
   return new URL("/Thanks?status=TERMINATE", origin);
@@ -96,7 +97,8 @@ export async function GET(
   const birthDate = (url.searchParams.get("birthDate") || "").trim();
   const gender = (url.searchParams.get("gender") || "").trim();
 
-  if (!projectId || !externalId) {
+  // Invalid placeholders must not be stored, launched, or forwarded to a supplier.
+  if (!projectId || !isUsableExternalId(externalId)) {
     return NextResponse.redirect(buildTerminateUrl(url.origin), 302);
   }
 
