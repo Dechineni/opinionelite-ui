@@ -4,6 +4,7 @@ export const runtime = "edge";
 export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
+import { classifyProviderError, exitSource, exitUrl, recordExit, type ExitStatus } from "@/lib/respondent-exit";
 import { getPrisma } from "@/lib/prisma";
 import {
   ensureTolunaMember,
@@ -48,6 +49,33 @@ export async function GET(
   req: Request,
   ctx: { params: Promise<{ projectId: string }> }
 ) {
+  // set once the project is known: lets failures send the respondent back to the supplier
+  let exitCtx: { projectId: string; projectKey: string; supplierId: string; externalId: string; recid: string } | null =
+    null;
+  const prismaForExit = getPrisma();
+  const exitTo = async (status: ExitStatus, source: string) => {
+    const c = exitCtx;
+    if (!c) return null;
+    await recordExit(prismaForExit, {
+      projectId: c.projectId,
+      supplierCode: c.supplierId,
+      externalId: c.externalId,
+      status,
+      source,
+    });
+    return NextResponse.redirect(
+      exitUrl(new URL(req.url).origin, {
+        status,
+        projectKey: c.projectKey,
+        supplierId: c.supplierId,
+        externalId: c.externalId,
+        recid: c.recid,
+      }),
+      302
+    );
+  };
+
+
   try {
     const prisma = getPrisma();
     const { projectId } = await ctx.params;
@@ -99,7 +127,13 @@ export async function GET(
       return NextResponse.json({ error: "Project not found." }, { status: 404 });
     }
 
+    if (supplierId && externalId) {
+      exitCtx = { projectId: project.id, projectKey: project.code || project.id, supplierId, externalId, recid };
+    }
+
     if (!project.apiSurveySelection?.id || !project.client?.providerType) {
+      const out = await exitTo("CLOSE", "PROVIDER_REJECT: project has no client survey link");
+      if (out) return out;
       return NextResponse.json(
         { error: "This project is not provider-backed." },
         { status: 400 }
@@ -168,6 +202,8 @@ export async function GET(
 
     const countryCode = String(project.countryCode || "").trim().toUpperCase();
     if (!countryCode) {
+      const out = await exitTo("CLOSE", "PROVIDER_REJECT: project country missing");
+      if (out) return out;
       return NextResponse.json(
         { error: "Project countryCode is missing." },
         { status: 400 }
@@ -176,6 +212,8 @@ export async function GET(
 
     const quotaId = String(project.apiSurveySelection.quotaId || "").trim();
     if (!quotaId) {
+      const out = await exitTo("CLOSE", "PROVIDER_REJECT: client quota id missing");
+      if (out) return out;
       return NextResponse.json(
         { error: "Toluna quotaId is missing on ApiSurveySelection." },
         { status: 400 }
@@ -286,6 +324,10 @@ export async function GET(
     const message =
       err instanceof Error ? err.message : "Unknown provider-launch error";
     console.error("provider-launch error:", err);
+    // client rejected the respondent (not qualified, quota full, closed…) or the
+    // call failed: record it and send them back to the supplier, never a raw error
+    const out = await exitTo(classifyProviderError(message), exitSource("PROVIDER_REJECT", message));
+    if (out) return out;
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

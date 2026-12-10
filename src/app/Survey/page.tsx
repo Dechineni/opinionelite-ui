@@ -62,36 +62,37 @@ function SurveyLandingInner() {
 
     (async () => {
       try {
-        // Track the respondent immediately when the Supplier URL is opened.
-        // Failure here must not block Prescreen/Sentry/survey launch.
-        try {
-          await fetch(
-            `/api/projects/${encodeURIComponent(projectId)}/entry`,
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                supplierId,
-                externalId: id,
-                recid : recid
-              }),
-              cache: "no-store",
-            }
-          );
-        } catch (error) {
+        // Track the respondent and check the project at the same time
+        // (independent calls; tracking failure must not block the respondent).
+        const track = fetch(
+          `/api/projects/${encodeURIComponent(projectId)}/entry`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              supplierId,
+              externalId: id,
+              recid : recid
+            }),
+            cache: "no-store",
+          }
+        ).catch((error) => {
           console.error("Failed to track supplier entry:", error);
-        }
+          return null;
+        });
 
-        // Existing Prescreen pending request continues below.
-        // This endpoint accepts project *id or code* and now also returns preScreenEnabled.
-        const res = await fetch(
-          `/api/projects/${encodeURIComponent(projectId)}/prescreen/${encodeURIComponent(
-            id
-          )}/pending?supplierId=${encodeURIComponent(supplierId)}`,
-          { cache: "no-store" }
-        );
+        // This endpoint accepts project *id or code* and also returns preScreenEnabled.
+        const [, res] = await Promise.all([
+          track,
+          fetch(
+            `/api/projects/${encodeURIComponent(projectId)}/prescreen/${encodeURIComponent(
+              id
+            )}/pending?supplierId=${encodeURIComponent(supplierId)}`,
+            { cache: "no-store" }
+          ),
+        ]);
 
         if (!res.ok) {
           // Any failure -> live link

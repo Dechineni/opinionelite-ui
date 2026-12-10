@@ -2,6 +2,7 @@ export const runtime = "edge";
 export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
+import { exitUrl, recordExit, type ExitStatus } from "@/lib/respondent-exit";
 import { getPrisma } from "@/lib/prisma";
 
 const isUniqueViolation = (e: any) => {
@@ -120,6 +121,17 @@ export async function GET(
   const externalId = (url.searchParams.get("id") || "").trim();
   const recid = (url.searchParams.get("recid") || "").trim();
 
+  // send the respondent back to the supplier instead of showing a raw error
+  const exitTo = async (status: ExitStatus, source: string | null, realProjectId?: string, projectKey?: string) => {
+    if (source && realProjectId && supplierId && externalId) {
+      await recordExit(prisma, { projectId: realProjectId, supplierCode: supplierId, externalId, status, source });
+    }
+    return NextResponse.redirect(
+      exitUrl(url.origin, { status, projectKey: projectKey || projectId, supplierId, externalId, recid }),
+      302
+    );
+  };
+
   const cached = memGet(`live:${projectId}`);
 
   let projectIdReal = projectId;
@@ -136,7 +148,14 @@ export async function GET(
     haveRealId = true;
   } else {
     try {
-      const project = await loadProjectBasicsWithTimeout(prisma, projectId);
+      // busy database: wait longer and try once more before giving up
+      let project: Awaited<ReturnType<typeof loadProjectBasicsWithTimeout>>;
+      try {
+        project = await loadProjectBasicsWithTimeout(prisma, projectId, 4000);
+      } catch (first: any) {
+        if (first?.message !== "db-timeout") throw first;
+        project = await loadProjectBasicsWithTimeout(prisma, projectId, 6000);
+      }
       if (!project) {
         return NextResponse.json({ error: "Project not found." }, { status: 404 });
       }
@@ -148,10 +167,8 @@ export async function GET(
       template = (project.surveyLiveUrl || "").trim();
 
       if (!template) {
-        return NextResponse.json(
-          { error: "Live survey URL is not configured for this project." },
-          { status: 400 }
-        );
+        // no client survey link (e.g. an old client API project): close, back to supplier
+        return exitTo("CLOSE", "NO_SURVEY_LINK", project.id, project.code || project.id);
       }
 
       const cacheValue: CacheValue = {
@@ -282,6 +299,7 @@ export async function GET(
     if (existingRedirect) {
       // final result means already attempted
       if (existingRedirect.result) {
+        if (supplierId && externalId) return exitTo("TERMINATE", null);
         return NextResponse.json(
           {
             error: "Survey already attempted.",
@@ -551,6 +569,7 @@ export async function GET(
         });
 
         if (existingRedirect?.result) {
+          if (supplierId && externalId) return exitTo("TERMINATE", null);
           return NextResponse.json(
             {
               error: "Survey already attempted.",
