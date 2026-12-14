@@ -79,6 +79,10 @@ export async function GET(
     if (status !== "ACTIVE" && supplierId && (await isApiVendor(prisma, supplierId))) {
       return NextResponse.json({ items: [], preScreenEnabled: false, closed: true });
     }
+    // Paused or Booked projects take nobody: every supplier's respondent goes back as "survey closed"
+    if (status === "PAUSED" || status === "BOOKED") {
+      return NextResponse.json({ items: [], preScreenEnabled: false, closed: true });
+    }
 
     // If Prescreen checkbox is OFF, treat as no pending — per your rule
     if (!preScreen) {

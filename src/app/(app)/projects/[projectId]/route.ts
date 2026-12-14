@@ -1,6 +1,7 @@
 export const runtime = "edge";
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
+import { isProjectStatus, vendorStatus } from "@/lib/project-status";
 import { eventForStatus, notifyVendors, regularFeedVendorIds } from "@/lib/vendor-api/events";
 
 export async function PATCH(
@@ -12,15 +13,7 @@ export async function PATCH(
     const { projectId } = await context.params;
     const body = await req.json();
 
-    const validStatuses = [
-  "ACTIVE",
-  "INACTIVE",
-  "CLOSED",
-  "INVOICED",
-  "BID",
-];
-
-if (!validStatuses.includes(body.status)) {
+if (!isProjectStatus(body.status)) {
   return NextResponse.json(
     { error: `Invalid status: ${body.status}` },
     { status: 400 }
@@ -45,7 +38,7 @@ if (!validStatuses.includes(body.status)) {
         supplierIds: await regularFeedVendorIds(prisma),
         type: event,
         projectCode: before.code,
-        data: { status: body.status === "ACTIVE" ? "LIVE" : body.status === "INACTIVE" ? "PAUSED" : "CLOSED" },
+        data: { status: vendorStatus(body.status) },
       });
     }
 
