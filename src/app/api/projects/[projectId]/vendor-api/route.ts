@@ -9,10 +9,10 @@
 export const runtime = "edge";
 export const preferredRegion = "auto";
 
+import { ensureVendorMappings } from "@/lib/vendor-api/mappings";
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
 import { authenticatedUser, isSameOriginRequest } from "@/lib/auth/request";
-import { buildSupplierUrl } from "@/lib/supplier-url";
 import { notifyVendors, regularFeedVendorIds } from "@/lib/vendor-api/events";
 import { loadVendorCpiSettings, vendorCpi } from "@/lib/vendor-api/cpi";
 
@@ -71,41 +71,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ projectId: str
 
     if (enabled && vendorIds.length > 0) {
       // give each API vendor a mapping (CPI, quota, link) if it has none yet
-      const [settings, rules, existing, vendors] = await Promise.all([
-        loadVendorCpiSettings(prisma),
-        prisma.vendorApiAccess.findMany({ where: { supplierId: { in: vendorIds } } }),
-        prisma.projectSupplierMap.findMany({
-          where: { projectId: p.id, supplierId: { in: vendorIds } },
-          select: { supplierId: true },
-        }),
-        prisma.supplier.findMany({ where: { id: { in: vendorIds } }, select: { id: true, code: true } }),
-      ]);
-      const has = new Set(existing.map((e) => e.supplierId));
-      const ruleBy = new Map(rules.map((r) => [r.supplierId, r]));
-      const origin = new URL(req.url).origin;
-      for (const v of vendors.filter((x) => !has.has(x.id))) {
-        await prisma.projectSupplierMap.create({
-          data: {
-            projectId: p.id,
-            supplierId: v.id,
-            quota: p.sampleSize,
-            clickQuota: p.clickQuota,
-            // vendor CPI from its rule (never the client CPI itself)
-            cpi: (() => {
-              const r = ruleBy.get(v.id);
-              const rule = {
-                cpiMode: r?.cpiMode ?? "STANDARD",
-                payoutPct: r?.payoutPct == null ? null : Number(r.payoutPct),
-                shownClientCpiPct: Number(r?.shownClientCpiPct ?? 50),
-              };
-              return vendorCpi(Number(p.projectCpi) || 0, rule, settings, p.vendorCpiOverride).cpi.toFixed(2);
-            })(),
-            redirectionType: "STATIC_REDIRECT",
-            allowTraffic: true,
-            supplierUrl: buildSupplierUrl({ uiBase: origin, projectCode: p.code, supplierCode: v.code, projectType: p.projectType }),
-          },
-        });
-      }
+      await ensureVendorMappings(prisma, { origin: new URL(req.url).origin, projectIds: [p.id] });
     }
 
     await notifyVendors(prisma, {
