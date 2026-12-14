@@ -13,7 +13,7 @@ import { TOLUNA_LOCALES } from "@/lib/api-module/router";
 import { COUNTRIES } from "@/data/countries";
 
 const COUNTRY = new Map(COUNTRIES.map((c) => [c.code.toUpperCase(), c.name]));
-const STATUSES = new Set(["ACTIVE", "INACTIVE", "CLOSED", "INVOICED", "BID"]);
+const STATUSES = new Set(["ACTIVE", "INACTIVE", "CLOSED", "INVOICED", "BID", "BOOKED", "PAUSED"]);
 
 export async function GET(req: Request) {
   if (!(await isLoggedIn(req))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

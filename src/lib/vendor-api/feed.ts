@@ -74,7 +74,9 @@ export type VendorProject = {
 const STATUS: Record<string, VendorProject["status"]> = {
   ACTIVE: "LIVE",
   INACTIVE: "PAUSED",
+  PAUSED: "PAUSED",
   BID: "PAUSED",
+  BOOKED: "PAUSED",
   CLOSED: "CLOSED",
   INVOICED: "CLOSED",
 };

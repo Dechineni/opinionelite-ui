@@ -86,7 +86,8 @@ function SurveyLandingInner() {
               body: JSON.stringify({
                 supplierId,
                 externalId: id,
-                recid : recid
+                recid : recid,
+                country: sp.get("country") || "",
               }),
               cache: "no-store",
             }

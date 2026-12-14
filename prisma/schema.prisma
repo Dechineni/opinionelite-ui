@@ -118,6 +118,10 @@ model Project {
   createdAt             DateTime                @default(now())
   updatedAt             DateTime                @updatedAt
   surveyLinkType        SurveyLinkType?         @default(SINGLE)
+  /// multi-country studies: "SHARED" = one client link for all countries, "PER_COUNTRY" = a client link per country
+  countryLinkMode       String?                 @default("SHARED")
+  countries             ProjectCountry[]
+  surveyLinks           ProjectSurveyLink[]
   surveyLiveUrl         String?
   surveyTestUrl         String?
   surveyName            String?
@@ -200,6 +204,8 @@ model SupplierEntry {
   supplierCode String
   externalId   String
   recid        String?
+  /// respondent's country: from a per-country supplier link (&country=XX) or detected from IP at entry
+  countryCode  String?
 
   firstEnteredAt DateTime @default(now())
   lastEnteredAt  DateTime @default(now())
@@ -677,6 +683,8 @@ enum ProjectStatus {
   CLOSED
   INVOICED
   BID
+  BOOKED
+  PAUSED
 }
 
 enum SurveyLinkType {
@@ -737,4 +745,37 @@ model InternalSession {
 
   @@index([email, createdAt])
   @@index([expiresAt])
+}
+
+/// Extra countries of a multi-country study (the project's own countryCode is one of them).
+model ProjectCountry {
+  id            String   @id @default(cuid())
+  projectId     String
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  countryCode   String
+  languageCode  String?
+  /// client link for this country (used when the project's countryLinkMode is PER_COUNTRY)
+  surveyLiveUrl String?
+  surveyTestUrl String?
+  createdAt     DateTime @default(now())
+
+  @@unique([projectId, countryCode])
+}
+
+/// Multi-link projects: client links uploaded in advance; each respondent claims the next unused one.
+model ProjectSurveyLink {
+  id           String    @id @default(cuid())
+  projectId    String
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// null = for any country
+  countryCode  String?
+  url          String
+  claimedAt    DateTime?
+  /// SurveyRedirect id (pid) of the respondent who got this link
+  claimedPid   String?   @unique
+  supplierCode String?
+  externalId   String?
+  createdAt    DateTime  @default(now())
+
+  @@index([projectId, countryCode, claimedAt])
 }

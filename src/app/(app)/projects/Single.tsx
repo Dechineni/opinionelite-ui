@@ -68,6 +68,11 @@ export default function SingleProject() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const selectionId = (searchParams.get("selectionId") || "").trim();
+  // Clone: the form opens pre-filled from this project; every field stays editable
+  const cloneFrom = (searchParams.get("cloneFrom") || "").trim();
+  const [cloneSource, setCloneSource] = useState<{ code: string; name: string } | null>(null);
+  const [cloneParts, setCloneParts] = useState({ surveyLinks: true, prescreen: true, quotas: true, suppliers: true });
+  const [cloneNote, setCloneNote] = useState<string | null>(null);
 
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [loadingSelection, setLoadingSelection] = useState(false);
@@ -189,6 +194,66 @@ export default function SingleProject() {
     };
   }, [selectionId]);
 
+  useEffect(() => {
+    if (!cloneFrom) return;
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(cloneFrom)}`);
+        if (!res.ok) throw new Error(`Could not load the project to clone (${res.status})`);
+        const p = await res.json();
+        if (!alive) return;
+        const day = (v: any) => (v ? String(v).slice(0, 10) : "");
+        setCloneSource({ code: p.code ?? "", name: p.name ?? "" });
+        setForm((prev) => ({
+          ...prev,
+          clientId: p.clientId ?? "",
+          projectName: p.name ? `${p.name} (copy)` : "",
+          managerEmail: p.managerEmail ?? "",
+          category: p.category ?? "",
+          projectType: p.projectType ?? "Adhocs",
+          description: p.description ?? "",
+          country: p.countryCode ?? "",
+          language: p.languageCode ?? "",
+          currency: p.currency ?? "USD",
+          loi: String(p.loi ?? ""),
+          ir: String(p.ir ?? ""),
+          sampleSize: String(p.sampleSize ?? ""),
+          clickQuota: p.clickQuota != null ? String(p.clickQuota) : "",
+          projectCpi: p.projectCpi != null ? String(p.projectCpi) : "",
+          supplierCpi: p.supplierCpi != null ? String(p.supplierCpi) : "",
+          startDate: day(p.startDate),
+          endDate: day(p.endDate),
+          preScreen: !!p.preScreen,
+          exclude: !!p.exclude,
+          geoLocation: !!p.geoLocation,
+          dynamicThanks: !!p.dynamicThanksUrl,
+          uniqueIp: !!p.uniqueIp,
+          uniqueIpDepth: p.uniqueIpDepth != null ? String(p.uniqueIpDepth) : "",
+          tSign: !!p.tSign,
+          speeder: !!p.speeder,
+          speederDepth: p.speederDepth != null ? String(p.speederDepth) : "",
+          // a clone gets its own Sentry project when saved: only the settings are copied
+          sentryEnabled: !!p.sentryEnabled,
+          sentryTemplateId: p.sentryTemplateId ?? "",
+          sentryHashingEnabled: !!p.sentryHashingEnabled,
+          sentryVerisoulEnabled: !!p.sentryVerisoulEnabled,
+          sentryVerisoulTermFake: !!p.sentryVerisoulTermFake,
+          sentryVerisoulTermSuspicious: !!p.sentryVerisoulTermSuspicious,
+          quotasEnabled: !!p.quotasEnabled,
+          mobile: !!p.mobile,
+          tablet: !!p.tablet,
+          desktop: !!p.desktop,
+        }));
+      } catch (e: any) {
+        if (alive) setErr(e?.message || "Could not load the project to clone");
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [cloneFrom]);
+
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [successOpen, setSuccessOpen] = useState(false);
@@ -261,6 +326,29 @@ export default function SingleProject() {
       const created = await res.json();
       setCreatedId(created.id);
 
+      if (cloneFrom && created?.id) {
+        const c = await fetch(`/api/projects/${encodeURIComponent(created.id)}/clone-from`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sourceId: cloneFrom, ...cloneParts }),
+        });
+        const cj = await c.json().catch(() => null);
+        if (!c.ok) {
+          setCloneNote(`Project created, but copying from ${cloneSource?.code || "the original"} failed: ${cj?.detail || cj?.error || c.status}`);
+        } else {
+          const k = cj?.copied || {};
+          setCloneNote(
+            `Copied from ${cloneSource?.code || "the original"}: ${[
+              k.surveyLinks ? "survey links" : "",
+              k.countries ? `${k.countries} countries` : "",
+              k.questions ? `${k.questions} prescreen questions` : "",
+              k.quotas ? `${k.quotas} quotas` : "",
+              k.suppliers ? `${k.suppliers} suppliers` : "",
+            ].filter(Boolean).join(", ") || "nothing extra"}.`
+          );
+        }
+      }
+
       if (selectionId && created?.id) {
         await fetch(`/api/api-survey-selection/${selectionId}`, {
           method: "PATCH",
@@ -282,7 +370,43 @@ export default function SingleProject() {
   return (
     <>
       <form onSubmit={onSubmit} noValidate className="space-y-6">
-        <h1 className="text-xl font-semibold">Single Project</h1>
+        <h1 className="text-xl font-semibold">
+          {cloneFrom ? `Clone of ${cloneSource?.code || "project"}` : "Single Project"}
+        </h1>
+
+        {cloneFrom ? (
+          <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            <div>
+              {cloneSource
+                ? `Pre-filled from ${cloneSource.code} – ${cloneSource.name}. Change anything before saving; a new project code is given on save.`
+                : "Loading the project to clone…"}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
+              <span className="font-medium">Also copy:</span>
+              {(
+                [
+                  ["surveyLinks", "Client survey links & countries"],
+                  ["prescreen", "Prescreen questions"],
+                  ["quotas", "Quotas"],
+                  ["suppliers", "Supplier mappings"],
+                ] as const
+              ).map(([k, label]) => (
+                <label key={k} className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-emerald-600"
+                    checked={cloneParts[k]}
+                    onChange={(e) => setCloneParts((s) => ({ ...s, [k]: e.target.checked }))}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <div className="mt-1 text-xs text-emerald-800/80">
+              Respondents, counts and unused unique client links are never copied. Quotas based on a prescreen question need the prescreen copied too.
+            </div>
+          </div>
+        ) : null}
 
         {selectionId && (
           <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
@@ -681,7 +805,7 @@ export default function SingleProject() {
             );
           }
         }}
-        message="Project Created Successfully"
+        message={cloneNote ? `Project Created Successfully. ${cloneNote}` : "Project Created Successfully"}
       />
     </>
   );
