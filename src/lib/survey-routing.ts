@@ -134,3 +134,29 @@ export function supplierCountryLinks(singleLink: string, countries: string[]): {
   }
   return out;
 }
+
+/**
+ * Change a study's country list (Project Detail page). `wanted` is the full list the
+ * user picked; the project's own country is always kept. Returns which extra-country
+ * rows to add and remove. A single-country study keeps no rows, so when only the
+ * project's own country is left every row is removed.
+ */
+export function planCountryChange(
+  primary: string | null | undefined,
+  currentRows: string[],
+  wanted: unknown[],
+): { countries: string[]; add: string[]; remove: string[]; multiCountry: boolean } {
+  const countries = studyCountries(
+    primary,
+    wanted.map((w) => ({ countryCode: String(w ?? "") })),
+  );
+  const multiCountry = countries.length > 1;
+  const keep = multiCountry ? countries : [];
+  const current = currentRows.map((c) => normCountry(c)).filter((c): c is string => !!c);
+  return {
+    countries,
+    multiCountry,
+    add: keep.filter((c) => !current.includes(c)),
+    remove: current.filter((c) => !keep.includes(c)),
+  };
+}
