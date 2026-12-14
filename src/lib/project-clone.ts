@@ -51,7 +51,13 @@ export async function cloneProjectSetup(
     for (const c of from.countries) {
       await prisma.projectCountry.upsert({
         where: { projectId_countryCode: { projectId: to.id, countryCode: c.countryCode } },
-        create: { projectId: to.id, ...c },
+        create: {
+          projectId: to.id,
+          countryCode: c.countryCode,
+          languageCode: c.languageCode,
+          surveyLiveUrl: c.surveyLiveUrl,
+          surveyTestUrl: c.surveyTestUrl,
+        },
         update: { languageCode: c.languageCode, surveyLiveUrl: c.surveyLiveUrl, surveyTestUrl: c.surveyTestUrl },
       });
       out.countries++;
