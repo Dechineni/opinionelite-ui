@@ -13,6 +13,7 @@ import VendorApiToggle from "./VendorApiToggle";
 import ProjectReportPanel from "./ProjectReportPanel";
 import QuotasPanel from "./QuotasPanel";
 import ProjectActivityChart from "./ProjectActivityChart";
+import StudyCountriesPanel from "./StudyCountriesPanel";
 import { getProjectTabs } from "@/lib/project-tabs";
 
 function fmt(n: number | null | undefined, d = 2) {
@@ -286,6 +287,8 @@ export default async function ProjectDetail({
               </div>
             </div>
           </section>
+
+          <StudyCountriesPanel projectId={projectId} />
 
           <div className="grid gap-4 lg:grid-cols-3">
             <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">

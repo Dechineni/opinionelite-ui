@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claimSurveyLink, normCountry, parseLinkList, respondentCountry, routeRespondent, studyCountries, supplierCountryLinks } from "./survey-routing";
+import { claimSurveyLink, normCountry, parseLinkList, respondentCountry, routeRespondent, studyCountries, supplierCountryLinks, planCountryChange, } from "./survey-routing";
 
 describe("respondent country", () => {
   it("supplier link first, then saved at entry, then IP; unknown codes ignored", () => {
@@ -87,5 +87,24 @@ describe("supplier links", () => {
     const all = supplierCountryLinks(single, ["US", "GB"]);
     expect(all.map((l) => l.country)).toEqual([null, "US", "GB"]);
     expect(all[2].url).toBe(`${single}&country=GB`);
+  });
+});
+
+describe("changing a study's countries", () => {
+  it("adds and removes extra countries, always keeping the project's own", () => {
+    const p = planCountryChange("US", [], ["US", "IN", "gb"]);
+    expect(p.countries).toEqual(["US", "IN", "GB"]);
+    expect(p.add).toEqual(["US", "IN", "GB"]);
+    expect(p.remove).toEqual([]);
+    const q = planCountryChange("US", ["US", "IN", "GB"], ["IN"]);
+    expect(q.countries).toEqual(["US", "IN"]);
+    expect(q.remove).toEqual(["GB"]);
+    expect(q.add).toEqual([]);
+  });
+  it("back to one country removes every row", () => {
+    const p = planCountryChange("US", ["US", "IN"], ["US"]);
+    expect(p.multiCountry).toBe(false);
+    expect(p.remove).toEqual(["US", "IN"]);
+    expect(p.add).toEqual([]);
   });
 });
