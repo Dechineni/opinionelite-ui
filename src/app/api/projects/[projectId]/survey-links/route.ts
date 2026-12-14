@@ -68,7 +68,11 @@ async function loadState(projId: string) {
     GROUP BY "countryCode" ORDER BY "countryCode" NULLS FIRST`;
 
   const all = studyCountries(p.countryCode, p.countries);
-  const byCode = new Map(p.countries.map((c) => [normCountry(c.countryCode), c]));
+  const byCode = new Map<string, { surveyLiveUrl: string | null; surveyTestUrl: string | null }>();
+  for (const c of p.countries) {
+    const code = normCountry(c.countryCode);
+    if (code) byCode.set(code, { surveyLiveUrl: c.surveyLiveUrl, surveyTestUrl: c.surveyTestUrl });
+  }
   return {
     type: (p.surveyLinkType || "SINGLE").toLowerCase(),
     liveUrl: p.surveyLiveUrl || "",
