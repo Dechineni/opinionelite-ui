@@ -2,6 +2,7 @@
 "use client";
 export const runtime = 'edge';
 
+import { managerOptions } from "@/lib/project-managers";
 import React, { useEffect, useMemo, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { COUNTRIES, getLanguagesForCountry } from "@/data/countries";
@@ -358,15 +359,17 @@ export default function EditSingleProject() {
 
           <div className="col-span-12 md:col-span-6 xl:col-span-4">
             <Label required>Project Manager</Label>
-            <input
-              // plain text (no browser email validation)
-              type="text"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            <select
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
               value={form.managerEmail}
               onChange={(e) => update("managerEmail", e.target.value)}
-              placeholder="Manager name or email"
               required
-            />
+            >
+              <option value="">Select project manager</option>
+              {managerOptions(form.managerEmail).map((n) => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
           </div>
 
           {/* Country / Language / Currency */}

@@ -453,8 +453,8 @@ export default function SupplierMappingPanel({ projectId }: { projectId: string 
       </button>
     </div>
   );
-  } 
-  
+  }
+
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="overflow-auto">

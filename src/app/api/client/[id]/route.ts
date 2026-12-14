@@ -27,6 +27,7 @@ const CLIENT_SELECT = {
   panelGuidEnCa: true,
   panelGuidEnIn: true,
   panelGuidPtBr: true,
+  panelGuidsJson: true,
   refDataUrl: true,
   partnerAuthKey: true,
   createdAt: true,
@@ -103,6 +104,7 @@ export async function PATCH(
     panelGuidEnCa: b.panelGuidEnCa ?? null,
     panelGuidEnIn: b.panelGuidEnIn ?? null,
     panelGuidPtBr: b.panelGuidPtBr ?? null,
+    panelGuidsJson: b.panelGuidsJson === undefined ? undefined : (b.panelGuidsJson || null),
     refDataUrl: b.refDataUrl ?? null,
     partnerAuthKey: b.partnerAuthKey ?? null,
   });

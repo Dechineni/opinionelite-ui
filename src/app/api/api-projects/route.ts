@@ -49,6 +49,10 @@ export async function GET(req: Request) {
 
     const page = toInt(searchParams.get("page"), 1);
 
+    // API module filters (optional)
+    const clientId = (searchParams.get("clientId") ?? "").trim();
+    const countryCode = (searchParams.get("countryCode") ?? "").trim().toUpperCase();
+
     const pageSize = Math.min(
       100,
       toInt(searchParams.get("pageSize"), 10)
@@ -96,6 +100,8 @@ export async function GET(req: Request) {
       projectId: {
         not: null,
       },
+      ...(clientId ? { clientId } : {}),
+      ...(countryCode ? { countryCode } : {}),
       project: whereProject,
     } as any;
 
@@ -112,6 +118,9 @@ export async function GET(req: Request) {
           surveyCode: true,
           quotaId: true,
           providerType: true,
+          isB2B: true,
+          isLive: true,
+          autoCreated: true,
           project: {
             select: {
               id: true,
@@ -149,6 +158,14 @@ export async function GET(req: Request) {
         where: {
           apiSurveySelection: {
             isNot: null,
+            ...(clientId || countryCode
+              ? {
+                  is: {
+                    ...(clientId ? { clientId } : {}),
+                    ...(countryCode ? { countryCode } : {}),
+                  },
+                }
+              : {}),
           },
         },
         _count: {
@@ -317,6 +334,9 @@ export async function GET(req: Request) {
           surveyCode: row.surveyCode,
           quotaId: row.quotaId,
           providerType: row.providerType,
+          isB2B: row.isB2B,
+          isLive: row.isLive,
+          autoCreated: row.autoCreated,
         };
       });
 

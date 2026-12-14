@@ -2,6 +2,7 @@
 "use client";
 export const runtime = "edge";
 
+import { TOLUNA_EXTRA_CULTURES, parsePanelGuids, serializePanelGuids } from "@/lib/providers/toluna-cultures";
 import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { COUNTRIES } from "@/data/countries";
@@ -26,6 +27,7 @@ type ClientDto = {
   panelGuidEnCa: string | null;
   panelGuidEnIn: string | null;
   panelGuidPtBr: string | null;
+  panelGuidsJson?: string | null;
   refDataUrl: string | null;
   partnerAuthKey: string | null;
 };
@@ -95,6 +97,7 @@ export default function EditClient({ clientId }: { clientId: string }) {
   });
 
   const update = (k: keyof typeof form, v: any) => setForm((s) => ({ ...s, [k]: v }));
+  const [extraGuids, setExtraGuids] = useState<Record<string, string>>({});
 
   const COUNTRY_OPTS = useMemo(
     () => [...COUNTRIES].sort((a, b) => a.name.localeCompare(b.name)),
@@ -112,6 +115,7 @@ export default function EditClient({ clientId }: { clientId: string }) {
         const c: ClientDto = await res.json();
 
         if (!alive) return;
+        setExtraGuids(parsePanelGuids(c.panelGuidsJson));
         setForm({
           clientName: c.name ?? "",
           contactPerson: c.contactPerson ?? "",
@@ -172,6 +176,7 @@ export default function EditClient({ clientId }: { clientId: string }) {
           panelGuidEnCa: form.panelGuidEnCa || null,
           panelGuidEnIn: form.panelGuidEnIn || null,
           panelGuidPtBr: form.panelGuidPtBr || null,
+          panelGuidsJson: serializePanelGuids(extraGuids),
           refDataUrl: form.refDataUrl || null,
           partnerAuthKey: form.partnerAuthKey || null,
         }),
@@ -378,6 +383,17 @@ export default function EditClient({ clientId }: { clientId: string }) {
     placeholder="Enter PT-BR / Culture GUID"
   />
 </Field>
+{Object.entries(TOLUNA_EXTRA_CULTURES).map(([cc, c]) => (
+  <Field key={cc} className="xl:col-span-6">
+    <Label>Panel GUID ({c.label})</Label>
+    <Input
+      type="text"
+      value={extraGuids[cc] || ""}
+      onChange={(e) => setExtraGuids((s) => ({ ...s, [cc]: e.target.value }))}
+      placeholder={`Enter ${c.label} / Culture GUID`}
+    />
+  </Field>
+))}
         </div>
 
         {error && (

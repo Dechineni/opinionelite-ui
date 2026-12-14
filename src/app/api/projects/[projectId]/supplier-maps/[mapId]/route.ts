@@ -2,10 +2,10 @@
 export const runtime = "edge";
 export const preferredRegion = "auto";
 
-import { buildSupplierUrl } from "@/lib/supplier-url";
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
 import { z } from "zod";
+import { buildSupplierUrl } from "@/lib/supplier-url";
 
 /* ----------------------------- helpers ----------------------------- */
 
@@ -49,7 +49,6 @@ async function resolveProjectId(projectKey: string) {
   });
   return p?.id ?? null;
 }
-
 
 /* ---------------------------------- PUT ---------------------------------- */
 export async function PUT(

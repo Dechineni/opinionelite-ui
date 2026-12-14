@@ -1,20 +1,15 @@
-// FILE: src/lib/session.ts
+// OE-SEC-01: application pages trust only database-verified sessions.
 import { cookies } from "next/headers";
+import { validateInternalSession } from "@/lib/auth/internal-session";
 
 export type Session =
   | { user: { role: "admin" | "manager"; name: string; email: string } }
   | null;
 
 export async function getSession(): Promise<Session> {
-  // ✅ dynamic header APIs must be awaited
   const jar = await cookies();
-
-  const token = jar.get("OE_AUTH")?.value;
-  if (!token) return null;
-
-  const role = (jar.get("OE_ROLE")?.value as "admin" | "manager") ?? "manager";
-  const name = jar.get("OE_NAME")?.value ?? "User";
-  const email = jar.get("OE_EMAIL")?.value ?? "";
-
-  return { user: { role, name, email } };
+  const verified = await validateInternalSession(jar.get("OE_AUTH")?.value);
+  return verified
+    ? { user: { role: verified.role, name: verified.name, email: verified.email } }
+    : null;
 }

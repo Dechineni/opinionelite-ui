@@ -2,6 +2,7 @@ export const runtime = "edge";
 export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
+import { vendorRedirect } from "@/lib/vendor-api/redirects";
 import { getPrisma } from "@/lib/prisma";
 
 const isP2002 = (e: any) => {
@@ -899,21 +900,70 @@ export async function GET(req: Request) {
     if (supplierRecord && !isDrakoSupplier(supplierRecord)) {
       const r = mapped.redirectResult;
 
+      /*
+       * API router suppliers can have their own redirect links
+       * ("Enter manually" in API → Router & supplier links). Those only
+       * apply to respondents the router sent to this project.
+       */
+      let routerLinks: {
+        completeUrl: string | null;
+        terminateUrl: string | null;
+        overQuotaUrl: string | null;
+        qualityTermUrl: string | null;
+        securityTermUrl: string | null;
+      } | null = null;
+
+      if (projectId && externalId) {
+        try {
+          const rs = await prisma.routerSupplier.findUnique({
+            where: { supplierId: supplierRecord.id },
+          });
+          if (rs && !rs.useVendorRedirects) {
+            const routed = await prisma.routerSession.findFirst({
+              where: { projectId, supplierCode: supplierRecord.code, rid: externalId, status: "ROUTED" },
+              select: { id: true },
+            });
+            if (routed) routerLinks = rs;
+          }
+        } catch (routerErr) {
+          console.error("Router supplier redirect lookup failed:", routerErr);
+        }
+      }
+
+      const links = routerLinks
+        ? {
+            completeUrl: routerLinks.completeUrl,
+            terminateUrl: routerLinks.terminateUrl,
+            overQuotaUrl: routerLinks.overQuotaUrl,
+            qualityTermUrl: routerLinks.qualityTermUrl,
+            surveyCloseUrl: routerLinks.terminateUrl,
+          }
+        : supplierRecord;
+
       const tpl =
         r === "COMPLETE"
-          ? supplierRecord.completeUrl
+          ? links.completeUrl
           : r === "TERMINATE"
-            ? supplierRecord.terminateUrl
+            ? links.terminateUrl
             : r === "OVERQUOTA"
-              ? supplierRecord.overQuotaUrl
+              ? links.overQuotaUrl
               : r === "QUALITYTERM"
-                ? supplierRecord.qualityTermUrl
+                ? links.qualityTermUrl
                 : r === "CLOSE"
-                  ? supplierRecord.surveyCloseUrl
+                  ? links.surveyCloseUrl
                   : null;
 
       if (tpl) {
         nextUrl = fillIdentifier(tpl, supplierIdent);
+        // API vendors: add project_id, cpi (completes) and the signed hash
+        if (r) {
+          nextUrl = await vendorRedirect(prisma, {
+            url: nextUrl,
+            supplier: supplierRecord.id,
+            projectId,
+            outcome: r,
+          });
+        }
       }
     }
 

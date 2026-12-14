@@ -4,6 +4,8 @@ export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
+import { pipedAge, pipedGender, readPiped } from "@/lib/piping";
+import { birthDateForAge } from "@/lib/api-module/router";
 import { validateDrakoAccess, requiresDrakoProtection } from "@/lib/drako/validation";
 
 function hasUsableGender(value: string | null | undefined): boolean {
@@ -62,8 +64,12 @@ export async function GET(
   // GET THE RECID VALUE FROM THE URL QUERY PARAMETERS
   const recid = (url.searchParams.get("recid") || "").trim();
 
-  const birthDateFromQuery = (url.searchParams.get("birthDate") || "").trim();
-  const genderFromQuery = (url.searchParams.get("gender") || "").trim();
+  // birthDate/gender, or the vendor's piped p_AGE / p_GENDER (direct links to client API studies)
+  const piped = readPiped(url.searchParams);
+  const pipedAgeValue = pipedAge(piped.get("AGE") || "");
+  const birthDateFromQuery =
+    (url.searchParams.get("birthDate") || "").trim() || (pipedAgeValue != null ? birthDateForAge(pipedAgeValue) : "");
+  const genderFromQuery = (url.searchParams.get("gender") || "").trim() || pipedGender(piped.get("GENDER") || "");
 
   const fromPrescreen = url.searchParams.get("fromPrescreen") === "1";
   const fromSentry = url.searchParams.get("fromSentry") === "1";
@@ -132,6 +138,11 @@ export async function GET(
     // PASS RECID THROUGH PRESCREEN REDIRECT
     if (recid) {
       prescreenUrl.searchParams.set("recid", recid);
+    }
+
+    // profile answers passed on the entry link (p_<questionKey>=answer)
+    for (const [k, v] of url.searchParams.entries()) {
+      if (k.toLowerCase().startsWith("p_")) prescreenUrl.searchParams.append(k, v);
     }
 
     return NextResponse.redirect(prescreenUrl.toString(), 302);

@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
+import { insertOptions, toOptionRows } from "@/lib/prescreen-options";
 
 const NO_STORE_HEADERS = {
   "Cache-Control": "no-store, max-age=0",
@@ -65,7 +66,7 @@ export async function GET(
  *   We must avoid any operations that internally use transactions (like createMany
  *   with special flags). So we:
  *   1) create PrescreenQuestion
- *   2) loop and create PrescreenOption rows one-by-one.
+ *   2) insert all PrescreenOption rows with one SQL statement.
  */
 export async function POST(
   req: Request,
@@ -128,26 +129,10 @@ export async function POST(
       select: { id: true },
     });
 
-    // 2) If non-TEXT, create options one-by-one (NO createMany → NO tx)
+    // 2) If non-TEXT, insert all options in one statement (no transaction)
     if (controlType !== "TEXT") {
-      const rawOptions: any[] = Array.isArray(b?.options)
-        ? b.options.slice(0, 200)
-        : [];
-
-      for (let i = 0; i < rawOptions.length; i++) {
-        const o = rawOptions[i];
-        await prisma.prescreenOption.create({
-          data: {
-            questionId: createdQ.id,
-            label: String(o?.label ?? o),
-            value: String(o?.value ?? o?.label ?? o),
-            sortOrder: clampInt(o?.sortOrder, i),
-            enabled: Boolean(o?.enabled ?? false),
-            validate: Boolean(o?.validate ?? false),
-            quota: clampInt(o?.quota, 0),
-          },
-        });
-      }
+      const rawOptions: any[] = Array.isArray(b?.options) ? b.options.slice(0, 2000) : [];
+      await insertOptions(prisma as any, createdQ.id, toOptionRows(rawOptions));
     }
 
     // Return with full object (include options)

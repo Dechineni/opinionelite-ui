@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { vendorRedirect } from "@/lib/vendor-api/redirects";
 import { GET } from "@/app/Thanks/Index/route";
 
 // MOCK PRISMA SO TESTS DO NOT CONNECT TO THE REAL DATABASE
@@ -10,6 +11,9 @@ const mockPrisma = vi.hoisted(() => ({
         findMany: vi.fn(),
         update: vi.fn(),
     },
+
+    routerSupplier: { findUnique: vi.fn().mockResolvedValue(null) },
+    routerSession: { findFirst: vi.fn().mockResolvedValue(null) },
 
     // MOCK SUPPLIERENTRY DATABASE OPERATIONS
     supplierEntry: {
@@ -48,6 +52,11 @@ vi.mock("@/lib/prisma", () => ({
     getPrisma: vi.fn(() => mockPrisma),
 }));
 
+// Vendor redirect signing is covered by Main’s vendor API tests.
+vi.mock("@/lib/vendor-api/redirects", () => ({
+    vendorRedirect: vi.fn(async (_prisma: unknown, options: { url: string }) => options.url),
+}));
+
 // AUTH STATUS MAPPING
 describe("Thanks/Index - auth status mapping", () => {
 
@@ -72,7 +81,7 @@ describe("Thanks/Index - auth status mapping", () => {
         mockPrisma.surveyRedirect.update.mockResolvedValue({});
     });
 
-    // SHOULD UPDATE SURVEYREDIRECT RESULT TO COMPLETE WHEN AUTH = 10 
+    // SHOULD UPDATE SURVEYREDIRECT RESULT TO COMPLETE WHEN AUTH = 10
     it("auth=10 should update SurveyRedirect result to COMPLETE", async () => {
         const request = new Request(
             `http://localhost/Thanks/Index?auth=10&pid=${pid}`
@@ -1359,7 +1368,7 @@ const externalId = "RESP001";
 beforeEach(() => {
     vi.clearAllMocks();
 
-    process.env.DRAKO_SUPPLIER_CODE = "DRAKO";
+    vi.stubEnv("DRAKO_SUPPLIER_CODE", "DRAKO");
 
     mockPrisma.surveyRedirect.findUnique.mockResolvedValue({
         id: pid,
@@ -1398,6 +1407,8 @@ beforeEach(() => {
     });
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
 it("should keep DRAKO respondent on internal Thanks page", async () => {
     const request = new Request(
         `http://localhost/Thanks/Index?auth=10&pid=${pid}`
@@ -1432,6 +1443,8 @@ it("should not generate a next destination for DRAKO", async () => {
     expect(
         thanksUrl.searchParams.has("next")
     ).toBe(false);
+    expect(vendorRedirect).not.toHaveBeenCalled();
+    expect(mockPrisma.routerSupplier.findUnique).not.toHaveBeenCalled();
 });
 
 it("should still record internal outcome events for DRAKO", async () => {

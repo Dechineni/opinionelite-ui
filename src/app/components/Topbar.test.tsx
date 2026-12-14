@@ -1,3 +1,4 @@
+import "@testing-library/jest-dom/vitest";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import Topbar from "./Topbar";
@@ -10,9 +11,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("next/image", () => ({
-  default: ({ priority, ...props }: any) => (
-    <img {...props} />
-  ),
+  default: () => null,
 }));
 
 describe("Topbar", () => {

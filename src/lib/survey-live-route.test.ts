@@ -43,6 +43,7 @@ const mockedRequiresDrakoProtection =
 describe("survey live route", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    (globalThis as typeof globalThis & { __surveyLiveCache?: Map<string, unknown> }).__surveyLiveCache?.clear();
 
     mockedRequiresDrakoProtection.mockResolvedValue(false);
   });
@@ -339,5 +340,39 @@ describe("survey live route", () => {
         ""
       );
     }
-  ); 
+  );
+
+  it.each([
+    { incoming: "  NEWREC  ", redirect: "OLDREC", respondent: "OTHER", entry: "ENTRY", expected: "NEWREC" },
+    { incoming: "", redirect: "  OLDREC  ", respondent: "OTHER", entry: "ENTRY", expected: "OLDREC" },
+    { incoming: "   ", redirect: "   ", respondent: "  OTHER  ", entry: "ENTRY", expected: "OTHER" },
+    { incoming: "", redirect: null, respondent: "   ", entry: "  ENTRY  ", expected: "ENTRY" },
+    { incoming: "", redirect: null, respondent: null, entry: null, expected: "" },
+  ])("resolves RECID from incoming value or stored tracking data: $expected", async ({ incoming, redirect, respondent, entry, expected }) => {
+    mockPrisma.project.findFirst.mockResolvedValue({
+      id: "PRJREC", code: "SRREC", projectType: "Recontact",
+      surveyLiveUrl: "https://client.com/survey?p=[projectId]&id={identifier}&recid=[recid]&missing=[unknown]",
+    });
+    mockPrisma.surveyRedirect.findFirst.mockImplementation(async (args) =>
+      args.select?.recid ? { recid: redirect } : { id: "PID123", result: null });
+    mockPrisma.respondent.findFirst.mockResolvedValue({ recid: respondent });
+    mockPrisma.supplierEntry.findFirst.mockResolvedValue({ recid: entry });
+    mockPrisma.respondent.findUnique.mockResolvedValue({ id: "RESP1" });
+    const query = new URLSearchParams({ supplierId: "S1", id: "EXT1", recid: incoming });
+    const res = await GET(new Request(`https://test.com/api/projects/PRJREC/survey-live?${query}`), {
+      params: Promise.resolve({ projectId: "PRJREC" }),
+    });
+    expect(res.status).toBe(302);
+    const destination = new URL(res.headers.get("location")!);
+    expect(destination.searchParams.get("p")).toBe("SRREC");
+    expect(destination.searchParams.get("id")).toBe("PID123");
+    expect(destination.searchParams.get("recid")).toBe(expected);
+    expect(destination.searchParams.get("missing")).toBe("");
+    if (incoming.trim()) {
+      expect(mockPrisma.surveyRedirect.findFirst).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.respondent.findFirst).not.toHaveBeenCalled();
+      expect(mockPrisma.supplierEntry.findFirst).not.toHaveBeenCalled();
+    }
+  });
+
 });

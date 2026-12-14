@@ -11,9 +11,7 @@ vi.mock("next/navigation", () => ({
     replace: replaceMock,
   }),
 
-  useSearchParams: () => ({
-    get: (key: string) => params.get(key),
-  }),
+  useSearchParams: () => params,
 }));
 
 describe("Survey page", () => {

@@ -30,12 +30,7 @@ export async function POST(
     }
 
     if (!isUsableExternalId(externalId)) {
-      return NextResponse.json(
-        {
-          error: "Invalid externalId",
-        },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Invalid externalId" }, { status: 400 });
     }
 
     const project = await prisma.project.findFirst({
@@ -54,7 +49,7 @@ export async function POST(
         { status: 404 }
       );
     }
-    
+
     const requiresProtection = await requiresDrakoProtection(prisma, supplierCode, externalId);
 
     if (requiresProtection) {

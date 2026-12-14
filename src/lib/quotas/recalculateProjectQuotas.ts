@@ -3,12 +3,34 @@
 import { getPrisma } from "@/lib/prisma";
 import { isUsableExternalId } from "@/lib/identifiers";
 
-export async function recalculateProjectQuotas(projectId: string) {
+// Retry a whole pass on a conflicting quota write. Never reuse stale question
+// caches across attempts. Non-conflict DB errors propagate immediately.
+const MAX_REFRESH_ATTEMPTS = 3;
+
+function isQuotaWriteConflict(error: unknown): boolean {
+    return typeof error === "object" && error !== null &&
+        "code" in error && error.code === "P2025";
+}
+
+async function refreshOnce(projectId: string): Promise<boolean> {
     const prisma = getPrisma();
 
     const quotas = await prisma.projectQuota.findMany({
         where: { projectId },
     });
+
+    // These caches are local to a single recalculation, not shared across requests.
+    // Fetch each question's options/answers only once, even if many quotas use it.
+    const loadOptions = (questionId: string) => prisma.prescreenOption.findMany({
+        where: { questionId },
+    });
+    const loadAnswers = (questionId: string) => prisma.prescreenAnswer.findMany({
+        where: { projectId, questionId },
+        include: { respondent: true },
+    });
+    const optionsByQuestion = new Map<string, Awaited<ReturnType<typeof loadOptions>>>();
+    const answersByQuestion = new Map<string, Awaited<ReturnType<typeof loadAnswers>>>();
+    const supplierCodeById = new Map<string, string | null>();
 
     for (const quota of quotas) {
         if (!quota.prescreenQuestionId) {
@@ -17,11 +39,12 @@ export async function recalculateProjectQuotas(projectId: string) {
 
         const normalizedQuotaName = quota.quotaName?.trim().toLowerCase() ?? "";
 
-        const options = await prisma.prescreenOption.findMany({
-            where: {
-                questionId: quota.prescreenQuestionId,
-            },
-        });
+        const questionId = quota.prescreenQuestionId;
+        let options = optionsByQuestion.get(questionId);
+        if (!options) {
+            options = await loadOptions(questionId);
+            optionsByQuestion.set(questionId, options);
+        }
 
         const option = options.find(
             (o) =>
@@ -34,19 +57,17 @@ export async function recalculateProjectQuotas(projectId: string) {
             continue; // Skip if the option doesn't exist
         }
 
-        const answers = await prisma.prescreenAnswer.findMany({
-            where: {
-                projectId,
-                questionId: quota.prescreenQuestionId,
-            },
-            include: {
-                respondent: true,
-            },
-        });
+        let answers = answersByQuestion.get(questionId);
+        if (!answers) {
+            answers = await loadAnswers(questionId);
+            answersByQuestion.set(questionId, answers);
+        }
 
-        const respondentIds = new Set<string>();
+        type MatchedRespondent = NonNullable<(typeof answers)[number]["respondent"]>;
+        const matchedRespondents = new Map<string, MatchedRespondent>();
         for (const answer of answers) {
-            if (!isUsableExternalId(answer.respondent?.externalId)) {
+            const respondent = answer.respondent;
+            if (!respondent || !isUsableExternalId(respondent.externalId)) {
                 continue; // Skip if the respondent's externalId is not usable
             }
 
@@ -69,32 +90,31 @@ export async function recalculateProjectQuotas(projectId: string) {
                 );
 
             if (radioMatch || checkboxMatch) {
-                respondentIds.add(answer.respondentId);
+                matchedRespondents.set(answer.respondentId, respondent);
             }
         }
 
-        const quotaCount = respondentIds.size;
-
-        const prescreenClicks = quotaCount; // Assuming prescreenClicks is the same as quotaCount for this example
-
-        const respondents = await prisma.respondent.findMany({
-            where: {
-                id: { in: Array.from(respondentIds) },
-            },
-        });
-
-        const externalIds = respondents
+        const quotaCount = matchedRespondents.size;
+        const prescreenClicks = quotaCount;
+        const respondents = Array.from(matchedRespondents.values());
+        const externalIds = [...new Set(respondents
             .map((r) => r.externalId)
-            .filter(Boolean) as string[]; // Filter out null or undefined externalIds
+            .filter((id): id is string => Boolean(id)))];
 
-        const entries = await prisma.supplierEntry.findMany({
-            where: {
-                projectId,
-                externalId: {
-                    in: externalIds,
-                },
-            },
+        // Avoid empty IN queries. Keep entries scoped to this project and
+        // to the external IDs relevant to this particular quota.
+        const entries = externalIds.length === 0 ? [] : await prisma.supplierEntry.findMany({
+            where: { projectId, externalId: { in: externalIds } },
         });
+
+        // Index locally rather than repeatedly scanning all entries per respondent.
+        const entriesByExternalId = new Map<string, typeof entries>();
+        for (const entry of entries) {
+            if (!entry.externalId) continue;
+            const existing = entriesByExternalId.get(entry.externalId);
+            if (existing) existing.push(entry);
+            else entriesByExternalId.set(entry.externalId, [entry]);
+        }
 
         const matchedEntryIds = new Set<string>();
 
@@ -103,30 +123,28 @@ export async function recalculateProjectQuotas(projectId: string) {
                 continue;
             }
 
-            let matches = entries.filter(
-                (entry) => entry.externalId === respondent.externalId &&
-                    entry.supplierCode === respondent.supplierId
+            const externalMatches = entriesByExternalId.get(respondent.externalId) ?? [];
+            let matches = externalMatches.filter(
+                (entry) => entry.supplierCode === respondent.supplierId
             );
 
             if (matches.length === 0 && respondent.supplierId) {
-                const supplier = await prisma.supplier.findUnique({
-                    where: { id: respondent.supplierId },
-                    select: { code: true },
-                });
-
-                if (supplier?.code) {
-                    matches = entries.filter(
-                        (entry) => entry.externalId === respondent.externalId &&
-                            entry.supplierCode === supplier.code
+                if (!supplierCodeById.has(respondent.supplierId)) {
+                    const supplier = await prisma.supplier.findUnique({
+                        where: { id: respondent.supplierId },
+                        select: { code: true },
+                    });
+                    supplierCodeById.set(respondent.supplierId, supplier?.code ?? null);
+                }
+                const supplierCode = supplierCodeById.get(respondent.supplierId);
+                if (supplierCode) {
+                    matches = externalMatches.filter(
+                        (entry) => entry.supplierCode === supplierCode
                     );
                 }
             }
 
             if (matches.length === 0) {
-                const externalMatches = entries.filter(
-                    (entry) => entry.externalId === respondent.externalId
-                );
-
                 if (externalMatches.length === 1) {
                     matches = externalMatches;
                 } else if (externalMatches.length > 1) {
@@ -179,22 +197,74 @@ export async function recalculateProjectQuotas(projectId: string) {
             ? "Close"
             : "Open";
 
-        await prisma.projectQuota.update({
-            where: { id: quota.id },
-            data: {
-                quotaCount,
-                //totalAccesses: quotaCount, // Assuming totalAccesses is the same as quotaCount for this example
-                prescreenClicks,
-                completes,
-                terminates,
-                overQuotas,
-                oeOverQuotas,
-                quotaPercent: Number(quotaPercent.toFixed(2)), // Round to 2 decimal places
-                status,
-            },
-        });
+        const roundedPercent = Number(quotaPercent.toFixed(2));
+        // Recalculate every mapped quota, but do not write unchanged statistics.
+        if (
+            quota.quotaCount !== quotaCount ||
+            quota.prescreenClicks !== prescreenClicks ||
+            quota.completes !== completes ||
+            quota.terminates !== terminates ||
+            quota.overQuotas !== overQuotas ||
+            quota.oeOverQuotas !== oeOverQuotas ||
+            Number(quota.quotaPercent) !== roundedPercent ||
+            quota.status !== status
+        ) {
+            try {
+                // Compare-and-set: an old snapshot must not overwrite changed
+                // targets, mappings or statistics. Include the observed fields
+                // as well as updatedAt, which has millisecond precision.
+                await prisma.projectQuota.update({
+                    where: {
+                        id: quota.id,
+                        projectId,
+                        updatedAt: quota.updatedAt,
+                        prescreenQuestionId: quota.prescreenQuestionId,
+                        quotaName: quota.quotaName,
+                        targetCompletes: quota.targetCompletes,
+                        quotaCount: quota.quotaCount,
+                        prescreenClicks: quota.prescreenClicks,
+                        completes: quota.completes,
+                        terminates: quota.terminates,
+                        overQuotas: quota.overQuotas,
+                        oeOverQuotas: quota.oeOverQuotas,
+                        quotaPercent: quota.quotaPercent,
+                        status: quota.status,
+                    },
+                    data: {
+                        quotaCount,
+                        prescreenClicks,
+                        completes,
+                        terminates,
+                        overQuotas,
+                        oeOverQuotas,
+                        quotaPercent: roundedPercent,
+                        status,
+                    },
+                    select: { id: true },
+                });
+            } catch (error) {
+                // A conditional update that matches no row throws P2025.
+                // The quota may have been edited, refreshed or deleted.
+                if (isQuotaWriteConflict(error)) return false;
+                throw error;
+            }
+        }
     }
+    return true;
+}
 
+// Refresh every mapped quota without fetching the entire final result set.
+export async function refreshProjectQuotaStatistics(projectId: string): Promise<void> {
+    for (let attempt = 0; attempt < MAX_REFRESH_ATTEMPTS; attempt++) {
+        if (await refreshOnce(projectId)) return;
+    }
+    throw new Error("Quota statistics changed concurrently; retry the request");
+}
+
+// Keep the existing return contract for legacy callers and enforcement.
+export async function recalculateProjectQuotas(projectId: string) {
+    await refreshProjectQuotaStatistics(projectId);
+    const prisma = getPrisma();
     return await prisma.projectQuota.findMany({
         where: { projectId },
         orderBy: { sortOrder: "asc" },

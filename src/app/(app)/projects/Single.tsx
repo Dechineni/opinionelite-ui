@@ -1,6 +1,7 @@
 "use client";
 export const runtime = 'edge';
 
+import { managerOptions } from "@/lib/project-managers";
 import React, { useMemo, useState, useEffect } from "react";
 import { COUNTRIES, getLanguagesForCountry } from "@/data/countries";
 import { useClientsLite } from "@/hooks/useClientsLite";
@@ -330,14 +331,17 @@ export default function SingleProject() {
             <label className="mb-1 block text-xs font-medium">
               Project Manager*
             </label>
-            <input
-              type="text"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            <select
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
               value={form.managerEmail}
               onChange={(e) => update("managerEmail", e.target.value)}
-              placeholder="e.g. DemoManager or manager@company.com"
               required
-            />
+            >
+              <option value="">Select project manager</option>
+              {managerOptions(form.managerEmail).map((n) => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
           </div>
 
           <div className="col-span-12 md:col-span-6 xl:col-span-4">

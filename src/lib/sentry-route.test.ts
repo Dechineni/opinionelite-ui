@@ -23,7 +23,7 @@ vi.mock("@/lib/prisma", () => ({
 
 describe("sentry start route", () => {
     beforeEach(() => {
-        vi.clearAllMocks();
+        vi.resetAllMocks();
     });
 
     it("preserves supplierId externalId and recid", async () => {
@@ -109,7 +109,7 @@ describe("sentry start route", () => {
 
         const location = res.headers.get("location") ?? "";
 
-        expect(location).toContain("/Thanks");
+        expect(new URL(location).pathname).toBe("/Thanks/Return");
         expect(location).toContain("status=TERMINATE");
 
         expect(location).toContain("supplierId=S1");
@@ -117,35 +117,38 @@ describe("sentry start route", () => {
         expect(location).toContain("recid=REC1");
     });
 
-    it("skips SupplierEntry finalization for placeholder externalId on sentry failure", async () => {
-        mockPrisma.project.findFirst.mockResolvedValue({
-            id: "PRJ1",
-            code: "PRJ1",
-        });
+    it.each(["[identifier]", "{identifier}", "identifier", " [IDENTIFIER] ", "", "   "])(
+        "rejects invalid callback ID %j without writes or supplier routing",
+        async (externalId) => {
+            for (const status of ["1", "2", "3", "unknown"]) {
+                const url = new URL("https://test.com/api/projects/PRJ1/sentry-callback");
+                url.search = new URLSearchParams({
+                    sentry_status: status, supplierId: "S1", aid: externalId, recid: "REC1",
+                }).toString();
+                const res = await sentryCallbackGet(new Request(url), {
+                    params: Promise.resolve({ projectId: "PRJ1" }),
+                });
+                expect(res.status).toBe(302);
+                expect(res.headers.get("location")).toBe("https://test.com/Thanks?status=TERMINATE");
+            }
+            expect(mockPrisma.project.findFirst).not.toHaveBeenCalled();
+            expect(mockPrisma.sentryRespondentResult.upsert).not.toHaveBeenCalled();
+            expect(mockPrisma.supplierEntry.findUnique).not.toHaveBeenCalled();
+            expect(mockPrisma.supplierEntry.update).not.toHaveBeenCalled();
+        }
+    );
 
+    it("finalizes a valid failed entry and preserves Main termination routing", async () => {
+        mockPrisma.project.findFirst.mockResolvedValue({ id: "PRJ1", code: "PRJ1" });
         mockPrisma.sentryRespondentResult.upsert.mockResolvedValue({});
-
-        const req = new Request(
-            "https://test.com/api/projects/PRJ1/sentry-callback?sentry_status=2&supplierId=S1&aid=[identifier]&recid=REC1"
-        );
-
-        const res = await sentryCallbackGet(req, {
-            params: Promise.resolve({
-                projectId: "PRJ1",
-            }),
-        });
-
-        const location = res.headers.get("location") ?? "";
-
-        expect(location).toContain("/Thanks");
-        expect(location).toContain("status=TERMINATE");
-
-        expect(
-            mockPrisma.supplierEntry.findUnique
-        ).not.toHaveBeenCalled();
-
-        expect(
-            mockPrisma.supplierEntry.update
-        ).not.toHaveBeenCalled();
+        mockPrisma.supplierEntry.findUnique.mockResolvedValue({ id: "ENTRY1", finalOutcome: null });
+        const res = await sentryCallbackGet(new Request(
+            "https://test.com/api/projects/PRJ1/sentry-callback?sentry_status=3&supplierId=S1&aid=EXT1"
+        ), { params: Promise.resolve({ projectId: "PRJ1" }) });
+        expect(new URL(res.headers.get("location")!).pathname).toBe("/Thanks/Return");
+        expect(mockPrisma.supplierEntry.update).toHaveBeenCalledWith(expect.objectContaining({
+            where: { id: "ENTRY1" },
+            data: expect.objectContaining({ currentStage: "FINALIZED", finalOutcome: "TERMINATE" }),
+        }));
     });
 });

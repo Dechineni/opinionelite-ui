@@ -199,7 +199,7 @@ export function isReservedDrakoId(
 ): boolean {
     return /^DRK-[0-9a-f]{32}$/i.test(
     String(externalId || "").trim()
-    );    
+    );
 }
 
 export async function requiresDrakoProtection(

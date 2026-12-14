@@ -38,7 +38,7 @@ export default function Shell({
           showHeaderToggle={true}   // hamburger inside sidebar
           onNavigate={(href) => router.push(href)}
         />
-        <main className="flex-1 p-6">{children}</main>
+        <main className="min-w-0 flex-1 p-6">{children}</main>
       </div>
     </div>
   );

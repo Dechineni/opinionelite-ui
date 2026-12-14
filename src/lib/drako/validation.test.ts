@@ -22,7 +22,7 @@ describe("validateDrakoAccess", () => {
         vi.clearAllMocks();
     });
 
-    // VERIFY MSIIING PROJECT IS REJECTED 
+    // VERIFY MSIIING PROJECT IS REJECTED
     it("returns 404 when project is not found", async () => {
 
         const prisma = {
@@ -44,7 +44,7 @@ describe("validateDrakoAccess", () => {
         });
     });
 
-    // VERIFY RECONTACT PROJECTS ARE NOT SUPPORTED  
+    // VERIFY RECONTACT PROJECTS ARE NOT SUPPORTED
     it("rejects recontact projects", async () => {
 
         const prisma = {
@@ -73,7 +73,7 @@ describe("validateDrakoAccess", () => {
         });
     });
 
-    // VERIFY INACTIVE PROJECTS ARE REJECTED   
+    // VERIFY INACTIVE PROJECTS ARE REJECTED
     it("rejects inactive projects", async () => {
 
         const prisma = {
@@ -102,7 +102,7 @@ describe("validateDrakoAccess", () => {
         });
     });
 
-    // VERIFY PROJECT START DATE RESTRICTION 
+    // VERIFY PROJECT START DATE RESTRICTION
     it("rejects projects before start date", async () => {
 
         const futureDate = new Date();
@@ -134,7 +134,7 @@ describe("validateDrakoAccess", () => {
         });
     });
 
-    // VERIFY PROJECT END DATE RESTRICTION  
+    // VERIFY PROJECT END DATE RESTRICTION
     it("rejects closed projects", async () => {
 
     const pastDate = new Date();
@@ -166,9 +166,9 @@ describe("validateDrakoAccess", () => {
     });
     });
 
-    // VERIFY MISSING SUPPLIER IS REJECTED   
+    // VERIFY MISSING SUPPLIER IS REJECTED
     it("returns 404 when supplier is not found", async () => {
-        
+
         const prisma = {
         project: {
             findFirst: vi.fn().mockResolvedValue({
@@ -198,7 +198,7 @@ describe("validateDrakoAccess", () => {
         });
     });
 
-    // VERIFY ONLY DRAKO SUPPLIER ARE ALLOWED  
+    // VERIFY ONLY DRAKO SUPPLIER ARE ALLOWED
     it("rejects non drako suppliers", async () => {
 
         vi.mocked(isDrakoSupplier).mockReturnValue(false);
@@ -235,7 +235,7 @@ describe("validateDrakoAccess", () => {
         });
     });
 
-    // VERIFY MAPPING MUST EXIST   
+    // VERIFY MAPPING MUST EXIST
     it("rejects missing mapping", async () => {
 
         vi.mocked(isDrakoSupplier).mockReturnValue(true);
@@ -275,7 +275,7 @@ describe("validateDrakoAccess", () => {
         });
     });
 
-    // VERIFY TRAFFIC DISABLED MAPPING IS REJECTED   
+    // VERIFY TRAFFIC DISABLED MAPPING IS REJECTED
     it("rejects disabled mapping", async () => {
 
         vi.mocked(isDrakoSupplier).mockReturnValue(true);
@@ -317,7 +317,7 @@ describe("validateDrakoAccess", () => {
         });
     });
 
-    // VERIFY VALID DRAKO REQUEST SUCCEEDS   
+    // VERIFY VALID DRAKO REQUEST SUCCEEDS
     it("returns success for valid drako access", async () => {
 
         vi.mocked(isDrakoSupplier).mockReturnValue(true);

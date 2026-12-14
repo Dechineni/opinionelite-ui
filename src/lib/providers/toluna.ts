@@ -1,5 +1,8 @@
 // FILE: src/lib/providers/toluna.ts
 
+import { TOLUNA_EXTRA_CULTURES, parsePanelGuids } from "./toluna-cultures";
+export { TOLUNA_EXTRA_CULTURES, parsePanelGuids };
+
 export type ProviderSurveyRow = {
   surveyCode: string;
   quotaId: string;
@@ -48,29 +51,31 @@ export type TolunaClientConfig = {
   panelGuidEnIn?: string | null;
   panelGuidEnGb: string | null;
   panelGuidPtBr?: string | null;
+  /** JSON map of extra countries -> panel GUID, e.g. {"AU":"…","DE":"…"} */
+  panelGuidsJson?: string | null;
 };
 
-type TolunaQuestionAnswerRef = {
+export type TolunaQuestionAnswerRef = {
   QuestionID?: number;
   AnswerIDs?: number[];
   AnswerValues?: string[];
   IsRoutable?: boolean;
 };
 
-type TolunaSubQuota = {
+export type TolunaSubQuota = {
   SubQuotaID?: number;
   CurrentCompletes?: number;
   MaxTargetCompletes?: number;
   QuestionsAndAnswers?: TolunaQuestionAnswerRef[];
 };
 
-type TolunaLayer = {
+export type TolunaLayer = {
   LayerID?: number;
   LayerName?: string;
   SubQuotas?: TolunaSubQuota[];
 };
 
-type TolunaQuota = {
+export type TolunaQuota = {
   QuotaID?: number;
   EstimatedCompletesRemaining?: number;
   CompletesRequired?: number;
@@ -81,8 +86,11 @@ type TolunaPrice = {
   Amount?: number;
 };
 
-type TolunaSurvey = {
+export type TolunaSurvey = {
   SurveyID?: number;
+  IsMobileAllowed?: boolean;
+  IsNonMobileAllowed?: boolean;
+  IsTabletAllowed?: boolean;
   SurveyName?: string;
   WaveID?: number;
   LOI?: number;
@@ -91,7 +99,7 @@ type TolunaSurvey = {
   Quotas?: TolunaQuota[];
 };
 
-type TolunaGetQuotasResponse = {
+export type TolunaGetQuotasResponse = {
   Surveys?: TolunaSurvey[];
   Result?: string;
   ResultCode?: number;
@@ -107,7 +115,25 @@ export type TolunaLaunchProfile = {
 type TolunaEnsureMemberArgs = {
   client: TolunaClientConfig;
   profile: TolunaLaunchProfile;
+  /** extra profile answers (e.g. from the router pre-screener) */
+  extraAnswers?: Array<{ QuestionID: number; AnswerID: number }>;
 };
+
+function memberAnswers(args: TolunaEnsureMemberArgs, gender: "Male" | "Female") {
+  const list: Array<{ QuestionID: number; AnswerID: number }> = [
+    { QuestionID: 1001007, AnswerID: getTolunaGenderAnswerId(gender) },
+  ];
+  const seen = new Set(list.map((a) => `${a.QuestionID}:${a.AnswerID}`));
+  for (const a of args.extraAnswers || []) {
+    if (!Number.isFinite(a.QuestionID) || !Number.isFinite(a.AnswerID)) continue;
+    if (a.QuestionID === 1001007) continue;
+    const k = `${a.QuestionID}:${a.AnswerID}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    list.push(a);
+  }
+  return list;
+}
 
 type TolunaGenerateInviteArgs = {
   client: TolunaClientConfig;
@@ -124,7 +150,7 @@ type TolunaInviteResponse = {
   ResultCode?: number;
 };
 
-type RefQuestionAnswerRow = {
+export type RefQuestionAnswerRow = {
   IsRoutable?: boolean;
   InternalName?: string;
   TranslatedQuestion?: {
@@ -144,14 +170,28 @@ type RefQuestionAnswerRow = {
   }> | null;
 };
 
-type RefBundle = {
+export type RefBundle = {
   questionsById: Map<string, string>;
   answersById: Map<string, string>;
 };
 
-function resolveTolunaPanelGuid(
+const BASE_CULTURE_LABEL: Record<string, string> = {
+  US: "EN-US",
+  CA: "EN-CA",
+  IN: "EN-IN",
+  GB: "EN-GB",
+  UK: "EN-GB",
+  BR: "PT-BR",
+};
+
+export function tolunaCultureLabel(countryCode: string) {
+  const cc = String(countryCode || "").trim().toUpperCase();
+  return BASE_CULTURE_LABEL[cc] || TOLUNA_EXTRA_CULTURES[cc]?.label || cc;
+}
+
+export function resolveTolunaPanelGuid(
   countryCode: string,
-  client: Pick<TolunaClientConfig, "panelGuidEnUs" | "panelGuidEnCa" | "panelGuidEnIn" | "panelGuidEnGb" | "panelGuidPtBr">
+  client: Pick<TolunaClientConfig, "panelGuidEnUs" | "panelGuidEnCa" | "panelGuidEnIn" | "panelGuidEnGb" | "panelGuidPtBr" | "panelGuidsJson">
 ) {
   const cc = String(countryCode || "").trim().toUpperCase();
 
@@ -161,17 +201,43 @@ function resolveTolunaPanelGuid(
   if (cc === "GB" || cc === "UK") return client.panelGuidEnGb || "";
   if (cc === "BR") return client.panelGuidPtBr || "";
 
-  return "";
+  return parsePanelGuids(client.panelGuidsJson)[cc] || "";
 }
 
-function resolveTolunaCultureId(countryCode: string) {
+function missingPanelGuidMessage(countryCode: string) {
   const cc = String(countryCode || "").trim().toUpperCase();
-  if (cc === "US") return 1;
-  if (cc === "CA") return 2;
-  if (cc === "IN") return 18;
-  if (cc === "GB" || cc === "UK") return 5;
-  if (cc === "BR") return 21;
-  return null;
+  if (BASE_CULTURE_LABEL[cc] || TOLUNA_EXTRA_CULTURES[cc]) {
+    return `Toluna Panel GUID (${tolunaCultureLabel(cc)}) is missing for this client`;
+  }
+  return `Toluna panel mapping is not configured for country ${cc}`;
+}
+
+const STATIC_CULTURE_IDS: Record<string, number> = { US: 1, CA: 2, IN: 18, GB: 5, UK: 5, BR: 21 };
+
+/** Toluna culture id, from the fixed list or (for extra countries) the Cultures reference API. */
+let culturesCache: { at: number; byName: Map<string, number> } | null = null;
+
+async function resolveTolunaCultureId(client: TolunaClientConfig, countryCode: string): Promise<number | null> {
+  const cc = String(countryCode || "").trim().toUpperCase();
+  if (STATIC_CULTURE_IDS[cc]) return STATIC_CULTURE_IDS[cc];
+  const extra = TOLUNA_EXTRA_CULTURES[cc];
+  if (!extra || !client.refDataUrl || !client.partnerAuthKey) return null;
+
+  if (!culturesCache || Date.now() - culturesCache.at > 6 * 60 * 60 * 1000) {
+    const baseUrl = client.refDataUrl.replace(/\/+$/, "");
+    const rows = await fetchJson(`${baseUrl}/IPUtilityService/ReferenceData/Cultures`, {
+      method: "GET",
+      headers: { PARTNER_AUTH_KEY: client.partnerAuthKey, Accept: "application/json" },
+    });
+    const byName = new Map<string, number>();
+    for (const r of Array.isArray(rows) ? rows : []) {
+      const name = String(r?.Name ?? "").trim().toLowerCase();
+      const id = Number(r?.CultureID);
+      if (name && Number.isFinite(id)) byName.set(name, id);
+    }
+    culturesCache = { at: Date.now(), byName };
+  }
+  return culturesCache.byName.get(extra.culture) ?? null;
 }
 
 function normalizeTolunaGender(value: string): "Male" | "Female" {
@@ -206,7 +272,7 @@ function formatMoney(value: unknown) {
   return Number.isFinite(n) ? n.toFixed(2) : "";
 }
 
-const TOLUNA_AGE_ANSWER_MAP: Record<string, string> = {
+export const TOLUNA_AGE_ANSWER_MAP: Record<string, string> = {
   "2006352": "18-24",
   "2006353": "25-29",
   "2006354": "30-34",
@@ -280,17 +346,7 @@ export async function fetchTolunaQuotas(args: {
 
   if (!panelGuid) {
     throw new Error(
-      countryCode === "US"
-        ? "Toluna Panel GUID (EN-US) is missing for this client"
-      : countryCode === "CA"
-      ? "Toluna Panel GUID (EN-CA) is missing for this client"
-      : countryCode === "IN"
-      ? "Toluna Panel GUID (EN-IN) is missing for this client"
-      : countryCode === "GB" || countryCode === "UK"
-      ? "Toluna Panel GUID (EN-GB) is missing for this client"
-      : countryCode === "BR"
-      ? "Toluna Panel GUID (PT-BR) is missing for this client"
-      : `Toluna panel mapping is not configured for country ${countryCode}`
+      missingPanelGuidMessage(countryCode)
     );
   }
 
@@ -308,10 +364,11 @@ export async function fetchTolunaQuotas(args: {
   })) as TolunaGetQuotasResponse;
 }
 
-async function fetchTolunaReferenceBundle(args: {
+/** Raw Toluna reference data (questions + answers) for one country. */
+export async function fetchTolunaReferenceRows(args: {
   client: TolunaClientConfig;
   countryCode: string;
-}): Promise<RefBundle | null> {
+}): Promise<RefQuestionAnswerRow[] | null> {
   const { client } = args;
   const countryCode = String(args.countryCode || "").trim().toUpperCase();
 
@@ -319,7 +376,7 @@ async function fetchTolunaReferenceBundle(args: {
     return null;
   }
 
-  const cultureId = resolveTolunaCultureId(countryCode);
+  const cultureId = await resolveTolunaCultureId(client, countryCode);
   if (!cultureId) {
     return null;
   }
@@ -345,7 +402,15 @@ async function fetchTolunaReferenceBundle(args: {
     body: JSON.stringify(body),
   });
 
-  const rows: RefQuestionAnswerRow[] = Array.isArray(json) ? json : [];
+  return Array.isArray(json) ? (json as RefQuestionAnswerRow[]) : [];
+}
+
+export async function fetchTolunaReferenceBundle(args: {
+  client: TolunaClientConfig;
+  countryCode: string;
+}): Promise<RefBundle | null> {
+  const rows = await fetchTolunaReferenceRows(args);
+  if (!rows) return null;
 
   const questionsById = new Map<string, string>();
   const answersById = new Map<string, string>();
@@ -587,12 +652,7 @@ async function addTolunaMember(args: TolunaEnsureMemberArgs) {
     PostalCode: "",
     IsActive: true,
     IsTest: getTolunaIsTestFlag(),
-    AnsweredQuestions: [
-      {
-        QuestionID: 1001007,
-        AnswerID: getTolunaGenderAnswerId(normalizedGender),
-      },
-    ],
+    AnsweredQuestions: memberAnswers(args, normalizedGender),
   };
 
   return await fetchJson(url, {
@@ -628,12 +688,7 @@ async function updateTolunaMember(args: TolunaEnsureMemberArgs) {
     PostalCode: "",
     IsActive: true,
     IsTest: getTolunaIsTestFlag(),
-    AnsweredQuestions: [
-      {
-        QuestionID: 1001007,
-        AnswerID: getTolunaGenderAnswerId(normalizedGender),
-      },
-    ],
+    AnsweredQuestions: memberAnswers(args, normalizedGender),
   };
 
   return await fetchJson(url, {
@@ -646,7 +701,7 @@ async function updateTolunaMember(args: TolunaEnsureMemberArgs) {
   });
 }
 
-export async function ensureTolunaMember(args: TolunaEnsureMemberArgs) {
+async function ensureTolunaMemberOnce(args: TolunaEnsureMemberArgs) {
   try {
     return await addTolunaMember(args);
   } catch (err) {
@@ -667,6 +722,23 @@ export async function ensureTolunaMember(args: TolunaEnsureMemberArgs) {
   }
 }
 
+/**
+ * Registers / updates the member. Extra profile answers (from the router) are
+ * a bonus: Toluna rejects some of them (e.g. values it derives itself), so if
+ * the call fails with them we retry with the basic profile only.
+ */
+export async function ensureTolunaMember(args: TolunaEnsureMemberArgs) {
+  if (!args.extraAnswers || args.extraAnswers.length === 0) {
+    return ensureTolunaMemberOnce(args);
+  }
+  try {
+    return await ensureTolunaMemberOnce(args);
+  } catch (err) {
+    console.warn("Toluna rejected router answers; retrying with the basic profile:", err);
+    return ensureTolunaMemberOnce({ ...args, extraAnswers: [] });
+  }
+}
+
 export async function generateTolunaInvite(args: TolunaGenerateInviteArgs) {
   const { client, countryCode, memberCode, quotaId } = args;
   const cc = String(countryCode || "").trim().toUpperCase();
@@ -683,17 +755,7 @@ export async function generateTolunaInvite(args: TolunaGenerateInviteArgs) {
 
   if (!panelGuid) {
     throw new Error(
-      cc === "US"
-        ? "Toluna Panel GUID (EN-US) is missing for this client"
-      : cc === "CA"
-      ? "Toluna Panel GUID (EN-CA) is missing for this client"
-      : cc === "IN"
-      ? "Toluna Panel GUID (EN-IN) is missing for this client"
-      : cc === "GB" || cc === "UK"
-      ? "Toluna Panel GUID (EN-GB) is missing for this client"
-      : cc === "BR"
-      ? "Toluna Panel GUID (PT-BR) is missing for this client"
-      : `Toluna panel mapping is not configured for country ${cc}`
+      missingPanelGuidMessage(cc)
     );
   }
 

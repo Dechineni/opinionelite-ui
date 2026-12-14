@@ -263,6 +263,7 @@ describe("entry route", () => {
   it(
     "blocks invalid drako entry access",
     async () => {
+      mockPrisma.project.findFirst.mockResolvedValue({ id: "PRJ1", code: "SR1000" });
       mockedRequiresDrakoProtection.mockResolvedValue(
         true
       );

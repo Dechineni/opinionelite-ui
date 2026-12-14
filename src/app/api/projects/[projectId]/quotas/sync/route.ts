@@ -5,6 +5,7 @@ export const preferredRegion = "auto";
 export const dynamic = "force-dynamic";
 
 import { NextResponse } from "next/server";
+import { neon } from "@neondatabase/serverless";
 import { getPrisma } from "@/lib/prisma";
 
 const NO_STORE_HEADERS = {
@@ -107,64 +108,81 @@ export async function POST(
             );
         }
 
-        const agg =
-            await prisma.projectQuota.aggregate({
-                where: {
-                    projectId: projId,
-                },
-                _max: {
-                    sortOrder: true,
-                },
-            });
-
-        let nextSortOrder =
-            (agg._max.sortOrder ?? 0) + 1;
+        // Load the existing names once, preserving the original exact,
+        // trimmed-label identity (case-sensitive).
+        const existingQuotas = await prisma.projectQuota.findMany({
+            where: {
+                projectId: projId,
+                prescreenQuestionId: question.id,
+            },
+            select: { quotaName: true },
+        });
+        const seenNames = new Set(existingQuotas.map((quota) => quota.quotaName));
+        const missingNames: string[] = [];
 
         for (const option of mappedOptions) {
             const quotaName = option.label.trim();
+            if (seenNames.has(quotaName)) continue;
+            seenNames.add(quotaName);
+            missingNames.push(quotaName);
+        }
 
-            const existing =
-                await prisma.projectQuota.findFirst({
-                    where: {
-                        projectId: projId,
-                        prescreenQuestionId:
-                            question.id,
-                        quotaName,
-                    },
-                });
+        if (missingNames.length > 0) {
+            const url = process.env.DATABASE_URL;
+            if (!url) throw new Error("DATABASE_URL is not set.");
+            const sql = neon(url);
+            const rows = missingNames.map((quotaName, index) => ({
+                id: crypto.randomUUID(),
+                quotaName,
+                position: index,
+            }));
 
-            if (existing) {
-                continue;
-            }
-
-            await prisma.projectQuota.create({
-                data: {
-                    projectId: projId,
-
-                    prescreenQuestionId:
-                        question.id,
-
-                    prescreenQuestionTitle:
-                        question.title,
-
-                    quotaName,
-
-                    status: "Open",
-
-                    targetCompletes: 0,
-                    quotaCount: 0,
-                    quotaPercent: 0,
-
-                    totalAccesses: 0,
-                    prescreenClicks: 0,
-                    completes: 0,
-                    terminates: 0,
-                    overQuotas: 0,
-
-                    sortOrder:
-                        nextSortOrder++,
-                },
-            });
+            // Serialize quota allocation for the resolved project ID, not its
+            // external code. The next statement gets a fresh Read Committed
+            // snapshot after the lock is acquired. Keep these as two statements
+            // in one native Neon HTTP transaction (not a Prisma transaction).
+            await sql.transaction([
+                sql`SELECT pg_advisory_xact_lock(hashtextextended(${`oe:project-quota-sort:${projId}`}::text, 0::bigint))`,
+                sql`
+                    WITH input AS (
+                        SELECT ${projId}::text AS project_id,
+                               ${question.id}::text AS question_id,
+                               ${question.title}::text AS question_title,
+                               ${JSON.stringify(rows)}::jsonb AS payload
+                    ), missing AS (
+                        SELECT row_data.*
+                        FROM input i
+                        CROSS JOIN LATERAL jsonb_to_recordset(i.payload)
+                            AS row_data("id" text, "quotaName" text, "position" integer)
+                        WHERE NOT EXISTS (
+                            SELECT 1 FROM public."ProjectQuota" q
+                            WHERE q."projectId" = i.project_id
+                              AND q."prescreenQuestionId" = i.question_id
+                              AND q."quotaName" = row_data."quotaName"
+                        )
+                    ), current_max AS (
+                        SELECT COALESCE(MAX(q."sortOrder"), 0) AS max_order
+                        FROM public."ProjectQuota" q
+                        CROSS JOIN input i
+                        WHERE q."projectId" = i.project_id
+                    )
+                    INSERT INTO public."ProjectQuota" (
+                        "id", "projectId", "prescreenQuestionId", "prescreenQuestionTitle",
+                        "quotaName", "status", "targetCompletes", "quotaCount", "quotaPercent",
+                        "totalAccesses", "prescreenClicks", "completes", "terminates",
+                        "overQuotas", "oeOverQuotas", "sortOrder", "createdAt", "updatedAt"
+                    )
+                    SELECT
+                        m."id", i.project_id, i.question_id, i.question_title,
+                        m."quotaName", 'Open', 0, 0, 0,
+                        0, 0, 0, 0, 0, 0,
+                        (current_max.max_order + ROW_NUMBER() OVER (ORDER BY m."position"))::integer,
+                        CURRENT_TIMESTAMP AT TIME ZONE 'UTC', CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
+                    FROM missing m CROSS JOIN input i CROSS JOIN current_max
+                    WHERE TRUE
+                    ON CONFLICT ("projectId", "prescreenQuestionId", "quotaName") DO NOTHING
+                `,
+            ], { isolationLevel: "ReadCommitted" });
         }
 
         const quotas =
@@ -183,13 +201,13 @@ export async function POST(
                 headers: NO_STORE_HEADERS,
             }
         );
-    } catch (e: any) {
+    } catch (e: unknown) {
         return NextResponse.json(
             {
                 error:
                     "Failed to sync mapped options",
                 detail: String(
-                    e?.message || e
+                    typeof e === "object" && e !== null && "message" in e ? e.message || e : e
                 ),
             },
             {

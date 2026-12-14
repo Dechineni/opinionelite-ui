@@ -53,6 +53,7 @@ export async function GET(req: Request) {
         panelGuidEnCa: true,
         panelGuidEnIn: true,
         panelGuidPtBr: true,
+        panelGuidsJson: true,
         refDataUrl: true,
         partnerAuthKey: true,
       },

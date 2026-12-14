@@ -2,6 +2,7 @@
 "use client";
 export const runtime = "edge";
 
+import { TOLUNA_EXTRA_CULTURES, serializePanelGuids } from "@/lib/providers/toluna-cultures";
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { COUNTRIES } from "@/data/countries";
@@ -71,6 +72,7 @@ export default function AddClient() {
   });
 
   const update = (k: keyof typeof form, v: any) => setForm((s) => ({ ...s, [k]: v }));
+  const [extraGuids, setExtraGuids] = useState<Record<string, string>>({});
 
   const COUNTRY_OPTS = useMemo(
     () => [...COUNTRIES].sort((a, b) => a.name.localeCompare(b.name)),
@@ -103,6 +105,7 @@ export default function AddClient() {
           panelGuidEnCa: form.panelGuidEnCa || null,
           panelGuidEnIn: form.panelGuidEnIn || null,
           panelGuidPtBr: form.panelGuidPtBr || null,
+          panelGuidsJson: serializePanelGuids(extraGuids),
           refDataUrl: form.refDataUrl || null,
           partnerAuthKey: form.partnerAuthKey || null,
         }),
@@ -300,6 +303,17 @@ export default function AddClient() {
     placeholder="Enter PT-BR / Culture GUID"
   />
 </Field>
+{Object.entries(TOLUNA_EXTRA_CULTURES).map(([cc, c]) => (
+  <Field key={cc} className="xl:col-span-6">
+    <Label>Panel GUID ({c.label})</Label>
+    <Input
+      type="text"
+      value={extraGuids[cc] || ""}
+      onChange={(e) => setExtraGuids((s) => ({ ...s, [cc]: e.target.value }))}
+      placeholder={`Enter ${c.label} / Culture GUID`}
+    />
+  </Field>
+))}
         </div>
 
         {error && (
