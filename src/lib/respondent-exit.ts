@@ -39,20 +39,14 @@ export async function recordExit(
 ): Promise<void> {
   if (!args.projectId || !args.supplierCode || !args.externalId) return;
   try {
-    await prisma.supplierEntry.updateMany({
-      where: {
-        projectId: args.projectId,
-        supplierCode: args.supplierCode,
-        externalId: args.externalId,
-        finalOutcome: null,
-      },
-      data: {
-        currentStage: "FINALIZED",
-        finalOutcome: OUTCOME[args.status],
-        finalOutcomeAt: new Date(),
-        finalSource: args.source,
-      },
-    });
+    // one plain UPDATE: Prisma updateMany may open a transaction, which the
+    // Neon HTTP driver on Cloudflare can't run (it failed silently on live)
+    await prisma.$executeRaw`
+      UPDATE "SupplierEntry"
+      SET "currentStage" = 'FINALIZED', "finalOutcome" = ${OUTCOME[args.status]},
+          "finalOutcomeAt" = now(), "finalSource" = ${args.source}
+      WHERE "projectId" = ${args.projectId} AND "supplierCode" = ${args.supplierCode}
+        AND "externalId" = ${args.externalId} AND "finalOutcome" IS NULL`;
   } catch (e) {
     console.error("recordExit failed:", e);
   }

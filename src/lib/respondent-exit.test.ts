@@ -28,13 +28,13 @@ describe("respondent exits", () => {
   });
 
   it("records the outcome only when none is set, and never throws", async () => {
-    const calls: any[] = [];
-    const prisma = { supplierEntry: { updateMany: async (a: any) => { calls.push(a); return { count: 1 }; } } };
+    const calls: { sql: string; v: unknown[] }[] = [];
+    const prisma = { $executeRaw: async (q: TemplateStringsArray, ...v: unknown[]) => { calls.push({ sql: q.join("?"), v }); return 1; } };
     await recordExit(prisma, { projectId: "p", supplierCode: "S1", externalId: "x", status: "CLOSE", source: "NO_SURVEY_LINK" });
-    expect(calls[0].where.finalOutcome).toBe(null);
-    expect(calls[0].data.finalOutcome).toBe("SURVEY_CLOSE");
-    expect(calls[0].data.finalSource).toBe("NO_SURVEY_LINK");
-    const bad = { supplierEntry: { updateMany: async () => { throw new Error("db down"); } } };
+    expect(/"finalOutcome" IS NULL/.test(calls[0].sql)).toBe(true);
+    expect(/updateMany/.test(calls[0].sql)).toBe(false);
+    expect(calls[0].v).toEqual(["SURVEY_CLOSE", "NO_SURVEY_LINK", "p", "S1", "x"]);
+    const bad = { $executeRaw: async () => { throw new Error("db down"); } };
     await recordExit(bad, { projectId: "p", supplierCode: "S1", externalId: "x", status: "TERMINATE", source: "s" });
     await recordExit(prisma, { projectId: "", supplierCode: "S1", externalId: "x", status: "TERMINATE", source: "s" });
     expect(calls.length).toBe(1);
