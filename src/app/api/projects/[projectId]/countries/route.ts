@@ -10,6 +10,11 @@ import { getPrisma } from "@/lib/prisma";
 import { authenticatedUser, isSameOriginRequest } from "@/lib/auth/request";
 import { normCountry, planCountryChange } from "@/lib/survey-routing";
 
+function newId(): string {
+  const r = (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}${Math.random()}`).replace(/[^a-z0-9]/gi, "");
+  return `c${r.slice(0, 24)}`;
+}
+
 function bad(msg: string, code = 400) {
   return NextResponse.json({ error: msg }, { status: code });
 }
@@ -81,13 +86,15 @@ export async function PUT(req: Request, ctx: { params: Promise<{ projectId: stri
         where: { projectId: p.id, countryCode: { in: plan.remove } },
       });
     }
-    // one upsert per country (the Neon HTTP driver has no transactions, so no createMany)
-    for (const countryCode of plan.add) {
-      await prisma.projectCountry.upsert({
-        where: { projectId_countryCode: { projectId: p.id, countryCode } },
-        create: { projectId: p.id, countryCode },
-        update: {},
-      });
+    // one plain INSERT ... ON CONFLICT DO NOTHING: no transaction (the Neon HTTP
+    // driver can't run one, and Prisma's createMany / empty-update upsert need it)
+    if (plan.add.length) {
+      const ids = plan.add.map(() => newId());
+      await prisma.$executeRaw`
+        INSERT INTO "ProjectCountry" ("id","projectId","countryCode","createdAt")
+        SELECT u.id, ${p.id}, u.code, now() + (u.n * interval '1 millisecond')
+        FROM unnest(${ids}::text[], ${plan.add}::text[]) WITH ORDINALITY AS u(id, code, n)
+        ON CONFLICT ("projectId","countryCode") DO NOTHING`;
     }
     if (!plan.multiCountry && p.countryLinkMode !== "SHARED") {
       await prisma.project.update({ where: { id: p.id }, data: { countryLinkMode: "SHARED" } });
