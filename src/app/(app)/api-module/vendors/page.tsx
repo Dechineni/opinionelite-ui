@@ -168,6 +168,7 @@ function Vendors() {
           share also get clientCpi), nRequired,
           devices, surveyLink, targeting (from the pre-screener), open quotas.
         </p>
+        <div className="overflow-x-auto">
         <table className={ui.table}>
           <tbody>
             {ENDPOINTS.map(([ep, what]) => (
@@ -178,6 +179,7 @@ function Vendors() {
             ))}
           </tbody>
         </table>
+        </div>
         <p className="mt-3 text-sm text-slate-600">
           Webhooks (optional): we POST JSON events <code className="rounded bg-slate-100 px-1">project.published</code>,{" "}
           <code className="rounded bg-slate-100 px-1">project.paused</code>, <code className="rounded bg-slate-100 px-1">project.resumed</code>,{" "}
