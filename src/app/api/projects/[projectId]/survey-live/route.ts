@@ -7,6 +7,7 @@ import { getPrisma } from "@/lib/prisma";
 import { isUsableExternalId } from "@/lib/identifiers";
 import { validateDrakoAccess, requiresDrakoProtection } from "@/lib/drako/validation";
 import { claimSurveyLink, respondentCountry, routeRespondent, type CountryRow } from "@/lib/survey-routing";
+import { activeHashSecret, signUrl } from "@/lib/url-signing";
 
 const isUniqueViolation = (e: any) => {
   const msg = String(e?.message || "");
@@ -63,6 +64,8 @@ type CacheValue = {
   countryCode: string | null;
   countryLinkMode: string | null;
   countries: CountryRow[];
+  /** client's Secure URLs (hashing) secret when switched on, else null */
+  hashSecret: string | null;
 };
 
 type CacheEntry = { v: CacheValue; exp: number };
@@ -104,6 +107,7 @@ async function loadProjectBasicsWithTimeout(
         countryCode: true,
         countryLinkMode: true,
         countries: { select: { countryCode: true, surveyLiveUrl: true } },
+        client: { select: { urlHashEnabled: true, urlHashSecret: true } },
       },
     }),
     new Promise<null>((_, rej) =>
@@ -118,6 +122,7 @@ async function loadProjectBasicsWithTimeout(
     countryCode: string | null;
     countryLinkMode: string | null;
     countries: CountryRow[];
+    client: { urlHashEnabled: boolean; urlHashSecret: string | null } | null;
   } | null>;
 }
 
@@ -184,6 +189,7 @@ export async function GET(
   let primaryCountry: string | null = cached?.countryCode ?? null;
   let countryLinkMode: string | null = cached?.countryLinkMode ?? null;
   let extraCountries: CountryRow[] = cached?.countries ?? [];
+  let hashSecret: string | null = cached?.hashSecret ?? null;
 
   if (cached) {
     projectIdReal = cached.id;
@@ -213,6 +219,7 @@ export async function GET(
       primaryCountry = project.countryCode;
       countryLinkMode = project.countryLinkMode;
       extraCountries = project.countries || [];
+      hashSecret = activeHashSecret(project.client);
       const perCountryLinks =
         countryLinkMode === "PER_COUNTRY" && extraCountries.some((c) => (c.surveyLiveUrl || "").trim());
 
@@ -230,6 +237,7 @@ export async function GET(
         countryCode: primaryCountry,
         countryLinkMode,
         countries: extraCountries,
+        hashSecret,
       };
 
       memPut(`live:${projectId}`, cacheValue);
@@ -631,13 +639,16 @@ export async function GET(
     }
   }
 
+  // client requires Secure URLs (e.g. MarketVision): sign the whole final link
+  const destination = hashSecret ? await signUrl(absolute.toString(), hashSecret) : absolute.toString();
+
   if (LOG_REDIRECT && haveRealId && usableExternalId) {
     try {
       if (reusableRedirect) {
         await prisma.surveyRedirect.update({
           where: { id: reusableRedirect.id },
           data: {
-            destination: absolute.toString(),
+            destination,
             ...(effectiveRecid?.trim() ? { recid: effectiveRecid } : {}),
           },
         });
@@ -648,7 +659,7 @@ export async function GET(
             projectId: projectIdReal,
             supplierId: supplierId || null,
             externalId: externalId || null,
-            destination: absolute.toString(),
+            destination,
             ...(effectiveRecid?.trim() ? { recid: effectiveRecid } : {}),
           },
         });
@@ -724,15 +735,19 @@ export async function GET(
             existingAbsolute.searchParams.set("rid", existingRedirect.id);
           }
 
+          const existingDestination = hashSecret
+            ? await signUrl(existingAbsolute.toString(), hashSecret)
+            : existingAbsolute.toString();
+
           await prisma.surveyRedirect.update({
             where: { id: existingRedirect.id },
             data: {
-              destination: existingAbsolute.toString(),
+              destination: existingDestination,
               ...(effectiveRecid?.trim() ? { recid: effectiveRecid } : {}),
             },
           });
 
-          return NextResponse.redirect(existingAbsolute.toString(), { status: 302 });
+          return NextResponse.redirect(existingDestination, { status: 302 });
         }
       }
 
@@ -740,5 +755,5 @@ export async function GET(
     }
   }
 
-  return NextResponse.redirect(absolute.toString(), { status: 302 });
+  return NextResponse.redirect(destination, { status: 302 });
 }
