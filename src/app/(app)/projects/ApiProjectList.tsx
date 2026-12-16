@@ -11,7 +11,9 @@ export type ProjectStatus =
   | "INACTIVE"
   | "CLOSED"
   | "INVOICED"
-  | "BID";
+  | "BID"
+  | "BOOKED"
+  | "PAUSED";
 
 type ApiProject = {
   id: string;
@@ -62,6 +64,8 @@ const emptyStatusCounts: Record<ProjectStatus, number> = {
   CLOSED: 0,
   INVOICED: 0,
   BID: 0,
+  BOOKED: 0,
+  PAUSED: 0,
 };
 
 export default function ApiProjectList({
@@ -220,6 +224,12 @@ export default function ApiProjectList({
           "ACTIVE",
           counts.ACTIVE,
           status === "ACTIVE"
+        )}
+
+        {pill(
+          "PAUSED",
+          counts.PAUSED,
+          status === "PAUSED"
         )}
 
         {pill(

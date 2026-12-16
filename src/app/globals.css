@@ -1,8 +1,18 @@
 @import "tailwindcss";
 
+/*
+ * Opinion Elite is designed in a light theme. Devices in dark mode used to switch
+ * the page text to near-white while cards, tables and inputs stayed white, so
+ * numbers and labels faded or vanished. The tool now looks the same on every
+ * device and theme:
+ *  - "light only" tells browsers (incl. Android Chrome's auto dark) not to recolour it
+ *  - form fields keep dark text on white, also when disabled (iOS fades those)
+ *  - numbers line up in tables and are not turned into phone links (see layouts)
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f8fafc;
+  --foreground: #0f172a;
+  color-scheme: light only;
 }
 
 @theme inline {
@@ -12,15 +22,60 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+input,
+select,
+textarea {
+  color: var(--foreground);
+  background-color: #ffffff;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #94a3b8;
+  opacity: 1;
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  color: #475569;
+  -webkit-text-fill-color: #475569;
+  opacity: 1;
+}
+
+/* iOS/Android: numbers stay plain text, not blue links */
+a[href^="tel:"],
+a[x-apple-data-detectors] {
+  color: inherit !important;
+  text-decoration: none !important;
+}
+
+/* numbers line up in columns */
+table {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Windows high-contrast mode: keep borders visible */
+@media (forced-colors: active) {
+  table,
+  th,
+  td,
+  input,
+  select,
+  textarea,
+  button {
+    border-color: CanvasText;
+  }
 }

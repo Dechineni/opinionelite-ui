@@ -36,6 +36,19 @@ describe("supplier mapping URL regeneration", () => {
       data: { quota: 42, supplierUrl: `https://test.example.com/Survey?projectId=SR1&supplierId=S1&id=[identifier]${suffix}` },
     });
   });
+  it("ignores extra form fields without changing mapping ownership or the generated URL", async () => {
+    mockPrisma.project.findUnique.mockResolvedValue({ code: "SR1", projectType: "Recontact" });
+    const req = new Request("https://test.example.com/api/projects/SR1/supplier-maps/M1", {
+      method: "PUT", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ supplierQuota: 42, supplierId: "OTHER", projectId: "OTHER", id: "OTHER", testLink: "https://other.example.com/test", supplierUrl: "https://other.example.com/" }),
+    });
+    const res = await PUT(req, context);
+    expect(res.status).toBe(200);
+    expect(mockPrisma.projectSupplierMap.update).toHaveBeenCalledWith({
+      where: { id: "M1" },
+      data: { quota: 42, supplierUrl: "https://test.example.com/Survey?projectId=SR1&supplierId=S1&id=[identifier]&recid=[recid]" },
+    });
+  });
   it("does not modify a mapping outside the project", async () => {
     mockPrisma.projectSupplierMap.findFirst.mockResolvedValue(null);
     expect((await PUT(request(), context)).status).toBe(404);

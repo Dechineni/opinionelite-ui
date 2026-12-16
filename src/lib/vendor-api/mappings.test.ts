@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ensureVendorMappings, plannedMappings } from "./mappings";
+import { ensureVendorMappings, plannedMappings , vendorNRequired, syncVendorQuotas } from "./mappings";
 
 const projects = [
   { id: "p1", code: "SR1", projectType: "Adhocs", sampleSize: 100, clickQuota: 500, projectCpi: "4.00", vendorCpiOverride: null },
@@ -46,5 +46,30 @@ describe("vendor mappings for projects already shared", () => {
     calls.length = 0;
     expect(await ensureVendorMappings(none, { origin: "x" })).toBe(0);
     expect(calls.length).toBe(0);
+  });
+});
+
+describe("sample still needed, as a vendor sees it", () => {
+  it("SR13531: soft launch quota 100 raised to 25000; other vendors' completes don't eat the vendor's quota", () => {
+    // before the fix the feed showed max(0, 100 - 535) = 0
+    expect(vendorNRequired({ sampleSize: 25000, projectCompletes: 535, vendorQuota: 25000, vendorCompletes: 40 })).toBe(24465);
+    expect(vendorNRequired({ sampleSize: 25000, projectCompletes: 535, vendorQuota: 100, vendorCompletes: 40 })).toBe(60);
+  });
+  it("no vendor quota: what the project still needs; never below zero", () => {
+    expect(vendorNRequired({ sampleSize: 500, projectCompletes: 120 })).toBe(380);
+    expect(vendorNRequired({ sampleSize: 100, projectCompletes: 535, vendorQuota: 100 })).toBe(0);
+  });
+});
+
+describe("vendor quotas follow a sample size change", () => {
+  it("updates only API-vendor quotas still equal to the old sample size", async () => {
+    const calls: { sql: string; v: unknown[] }[] = [];
+    const db = { $executeRaw: async (q: TemplateStringsArray, ...v: unknown[]) => { calls.push({ sql: q.join("?"), v }); return 1; } };
+    expect(await syncVendorQuotas(db, "p1", 100, 25000)).toBe(1);
+    expect(calls[0].v).toEqual([25000, "p1", 100]);
+    expect(/"quota" = \?/.test(calls[0].sql) && /VendorApiAccess/.test(calls[0].sql)).toBe(true);
+    expect(await syncVendorQuotas(db, "p1", 100, 100)).toBe(0);
+    expect(await syncVendorQuotas(db, "p1", null, 100)).toBe(0);
+    expect(calls.length).toBe(1);
   });
 });

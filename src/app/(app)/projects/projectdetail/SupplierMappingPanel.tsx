@@ -2,6 +2,7 @@
 "use client";
 export const runtime = "edge";
 
+import { supplierCountryLinks } from "@/lib/survey-routing";
 import React, { useEffect, useMemo, useState } from "react";
 import { Copy } from "lucide-react";
 
@@ -70,6 +71,15 @@ export default function SupplierMappingPanel({ projectId }: { projectId: string 
 
   // project code for SupplierUrl
   const [projectCode, setProjectCode] = useState<string>(projectId);
+
+  // multi-country studies: a supplier link per country as well as the single link
+  const [studyCountries, setStudyCountries] = useState<string[]>([]);
+  useEffect(() => {
+    fetch(`/api/projects/${encodeURIComponent(projectId)}/survey-links`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setStudyCountries(Array.isArray(j?.countries) ? j.countries.map((c: any) => String(c.countryCode)) : []))
+      .catch(() => setStudyCountries([]));
+  }, [projectId]);
 
   // accordion + edit state
   const [open, setOpen] = useState(false);
@@ -412,16 +422,42 @@ export default function SupplierMappingPanel({ projectId }: { projectId: string 
   function SupplierUrlCell(r: MapRow) {
     const url = buildSupplierUrl(projectCode, r.supplierCode);
     if (url === "—") return <span>—</span>;
+    const perCountry = supplierCountryLinks(url, studyCountries).slice(1);
     return (
-      <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-emerald-700 hover:underline break-all"
-        title={url}
-      >
-        {url}
-      </a>
+      <div className="flex flex-col gap-1">
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-emerald-700 hover:underline break-all"
+          title={url}
+        >
+          {url}
+        </a>
+        {perCountry.length ? (
+          <>
+            <span className="text-xs text-slate-500">Single link: country detected from the respondent&apos;s connection</span>
+            <details className="text-xs">
+              <summary className="cursor-pointer text-slate-600">Per-country links ({perCountry.length})</summary>
+              <ul className="mt-1 space-y-1">
+                {perCountry.map((l) => (
+                  <li key={l.country} className="flex items-start gap-2">
+                    <span className="w-7 shrink-0 font-mono font-semibold text-slate-600">{l.country}</span>
+                    <span className="break-all text-slate-700">{l.url}</span>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(l.url)}
+                      className="shrink-0 rounded border border-slate-300 px-1.5 py-0.5 hover:bg-slate-50"
+                    >
+                      Copy
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </>
+        ) : null}
+      </div>
     );
   }
 

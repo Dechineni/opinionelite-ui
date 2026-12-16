@@ -54,6 +54,20 @@ describe("Survey page", () => {
       supplierId: "S1007",
       externalId: "EXT001",
       recid: "",
+      country: "",
+    });
+  });
+
+  it("passes an explicit country to supplier entry tracking", async () => {
+    params = new URLSearchParams({
+      projectId: "SR1000", supplierId: "S1007", id: "EXT001", recid: "REC001", country: "CA",
+    });
+    render(<SurveyLandingPage />);
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    const firstCall = vi.mocked(fetch).mock.calls[0];
+    expect(firstCall[0]).toBe("/api/projects/SR1000/entry");
+    expect(JSON.parse(String(firstCall[1]?.body))).toEqual({
+      supplierId: "S1007", externalId: "EXT001", recid: "REC001", country: "CA",
     });
   });
 
@@ -113,6 +127,7 @@ describe("Survey page", () => {
       supplierId: "S1007",
       externalId: "EXT001",
       recid: "REC001",
+      country: "",
     });
   });
 
@@ -169,6 +184,7 @@ it.each([
       externalId:
         "DRK-a7f92c6e8b314d50f6a281e43bc905d2",
       recid: "",
+      country: "",
     });
   });
 

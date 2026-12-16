@@ -3,6 +3,7 @@ import { GET } from "@/app/api/projects/[projectId]/survey-live/route";
 import { validateDrakoAccess, requiresDrakoProtection } from "@/lib/drako/validation";
 
 const mockPrisma = {
+  $executeRaw: vi.fn(),
   project: {
     findFirst: vi.fn(),
   },
@@ -46,9 +47,10 @@ describe("survey live route", () => {
     (globalThis as typeof globalThis & { __surveyLiveCache?: Map<string, unknown> }).__surveyLiveCache?.clear();
 
     mockedRequiresDrakoProtection.mockResolvedValue(false);
+    mockPrisma.$executeRaw.mockResolvedValue(1);
   });
 
-  it("returns 409 when finalized SurveyRedirect already exists", async () => {
+  it("returns finalized respondents to the supplier without changing the outcome", async () => {
     mockPrisma.project.findFirst.mockResolvedValue({
       id: "PRJ1",
       code: "SR1000",
@@ -71,12 +73,17 @@ describe("survey live route", () => {
       }),
     });
 
-    expect(res.status).toBe(409);
-
-    const body = await res.json();
-
-    expect(body.error).toContain("Survey already attempted");
-    expect(body.priorResult).toBe("COMPLETE");
+    expect(res.status).toBe(302);
+    const location = new URL(res.headers.get("location")!);
+    expect(location.origin).toBe("https://test.com");
+    expect(location.pathname).toBe("/Thanks/Return");
+    expect(Object.fromEntries(location.searchParams)).toEqual({
+      status: "TERMINATE", projectId: "PRJ1", supplierId: "S1007", id: "EXT001",
+    });
+    expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
+    expect(mockPrisma.respondent.create).not.toHaveBeenCalled();
+    expect(mockPrisma.surveyRedirect.create).not.toHaveBeenCalled();
+    expect(mockPrisma.surveyRedirect.update).not.toHaveBeenCalled();
   });
 
   it("returns 404 when project does not exist", async () => {
@@ -99,7 +106,7 @@ describe("survey live route", () => {
     expect(body.error).toContain("Project not found");
   });
 
-  it("returns 400 when survey live url is missing", async () => {
+  it("records a missing survey link and returns the respondent as closed", async () => {
     mockPrisma.project.findFirst.mockResolvedValue({
       id: "PRJ400",
       code: "SR400",
@@ -117,13 +124,19 @@ describe("survey live route", () => {
       }),
     });
 
-    expect(res.status).toBe(400);
-
-    const body = await res.json();
-
-    expect(body.error).toContain(
-      "Live survey URL is not configured"
+    expect(res.status).toBe(302);
+    const location = new URL(res.headers.get("location")!);
+    expect(location.origin).toBe("https://test.com");
+    expect(location.pathname).toBe("/Thanks/Return");
+    expect(Object.fromEntries(location.searchParams)).toEqual({
+      status: "CLOSE", projectId: "SR400", supplierId: "S1", id: "EXT1",
+    });
+    expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.$executeRaw).toHaveBeenCalledWith(
+      expect.anything(), "SURVEY_CLOSE", "NO_SURVEY_LINK", "PRJ400", "S1", "EXT1"
     );
+    expect(mockPrisma.surveyRedirect.create).not.toHaveBeenCalled();
+    expect(mockPrisma.surveyRedirect.update).not.toHaveBeenCalled();
   });
 
   it.each([

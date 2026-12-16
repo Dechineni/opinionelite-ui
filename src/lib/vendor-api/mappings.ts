@@ -137,3 +137,42 @@ export async function ensureVendorMappings(
   }
   return added;
 }
+
+/**
+ * A project's sample size changed (e.g. soft launch of 100 -> full launch of 25000).
+ * API vendor mappings were created with the sample size of that moment as their
+ * quota; those still equal to the old sample size follow the new one. A quota
+ * someone set by hand to anything else is left alone.
+ */
+export async function syncVendorQuotas(
+  prisma: { $executeRaw: (q: TemplateStringsArray, ...v: unknown[]) => Promise<number> },
+  projectId: string,
+  oldSampleSize: number | null | undefined,
+  newSampleSize: number | null | undefined,
+): Promise<number> {
+  if (oldSampleSize == null || newSampleSize == null) return 0;
+  const from = Number(oldSampleSize);
+  const to = Number(newSampleSize);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from === to || to < 0) return 0;
+  return prisma.$executeRaw`
+    UPDATE "ProjectSupplierMap" SET "quota" = ${to}, "updatedAt" = now()
+    WHERE "projectId" = ${projectId} AND "quota" = ${from}
+      AND "supplierId" IN (SELECT "supplierId" FROM "VendorApiAccess")`;
+}
+
+/**
+ * Sample still needed, as an API vendor sees it: what the project still needs,
+ * and never more than what is left of the vendor's own quota (counted with the
+ * vendor's own completes). Pure, for tests.
+ */
+export function vendorNRequired(args: {
+  sampleSize: number;
+  projectCompletes: number;
+  vendorQuota?: number | null;
+  vendorCompletes?: number;
+}): number {
+  const projectLeft = Math.max(0, (Number(args.sampleSize) || 0) - (args.projectCompletes || 0));
+  if (args.vendorQuota == null) return projectLeft;
+  const vendorLeft = Math.max(0, Number(args.vendorQuota) - (args.vendorCompletes || 0));
+  return Math.min(projectLeft, vendorLeft);
+}
