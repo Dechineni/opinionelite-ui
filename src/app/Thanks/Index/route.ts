@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { vendorRedirect } from "@/lib/vendor-api/redirects";
 import { getPrisma } from "@/lib/prisma";
 import { activeHashSecret, verifySignedUrl } from "@/lib/url-signing";
+import { blockIpIfRepeated } from "@/lib/respondent-security";
 
 const isP2002 = (e: any) => {
   const msg = String(e?.message || "");
@@ -862,6 +863,14 @@ export async function GET(req: Request) {
             },
           });
 
+          // repeated quality terminations from one IP put it on the block list
+          if (mapped.eventOutcome === "QUALITY_TERM") {
+            const e = await prisma.supplierEntry
+              .findUnique({ where: { id: matchedEntry.id }, select: { ipHash: true } })
+              .catch(() => null);
+            await blockIpIfRepeated(prisma, e?.ipHash);
+          }
+
           console.log(
             "SupplierEntry finalized successfully:",
             {
@@ -998,6 +1007,7 @@ export async function GET(req: Request) {
             supplier: supplierRecord.id,
             projectId,
             outcome: r,
+            identifier: supplierIdent,
           });
         }
       }

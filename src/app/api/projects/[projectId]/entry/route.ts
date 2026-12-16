@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
 import { isUsableExternalId } from "@/lib/identifiers";
 import { normCountry, respondentCountry } from "@/lib/survey-routing";
+import { ipHash, requestIp } from "@/lib/respondent-security";
 import { validateDrakoAccess, requiresDrakoProtection } from "@/lib/drako/validation";
 
 export async function POST(
@@ -22,6 +23,7 @@ export async function POST(
     const recid = String(body?.recid || "").trim();
     // respondent's country: per-country supplier link (&country=XX) first, else detected from IP
     const countryCode = respondentCountry({ param: body?.country, ip: req.headers.get("cf-ipcountry") });
+    const entryIpHash = await ipHash(requestIp(req));
 
     if (!projectId || !supplierCode || !externalId) {
       return NextResponse.json(
@@ -93,6 +95,8 @@ export async function POST(
         entryCount: 1,
         recid,
         countryCode,
+        // hashed IP for unique-IP / security-group checks and vendor lists (IP itself not stored)
+        ipHash: entryIpHash,
       },
 
       update: {

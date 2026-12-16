@@ -64,6 +64,8 @@ const NAV = [
   ["redirects", "Redirect security"],
   ["sync", "Keeping in sync"],
   ["webhooks", "Webhooks"],
+  ["security", "Entry security & eligibility"],
+  ["postback", "S2S postback"],
   ["recon", "Reconciliation"],
   ["golive", "Go-live checklist"],
 ];
@@ -132,6 +134,18 @@ const RECON_EXAMPLE = `{
       "completedAt": "2026-11-28T10:15:00.000Z", "reconciledAt": "2026-12-01T09:00:00.000Z", "reason": null }
   ]
 }`;
+
+const ELIGIBILITY_EXAMPLE = `POST /eligibility
+{ "projectId": "SR2934", "respondentId": "ABC-000125", "ip": "203.0.113.7", "country": "US",
+  "answers": { "AGE": 34, "GENDER": "Female" } }
+
+{ "projectId": "SR2934", "respondentId": "ABC-000125", "eligible": false,
+  "reasons": [ { "code": "SECURITY_GROUP" } ] }`;
+
+const POSTBACK_EXAMPLE = `Your template:
+  https://yourpanel.example/pb?uid=[identifier]&status=[status]&reason=[reason]&pid=[project_id]&cpi=[cpi]
+We call:
+  https://yourpanel.example/pb?uid=ABC-000123&status=COMPLETE&reason=COMPLETE&pid=SR2934&cpi=1.50&hash=<HMAC-SHA256 hex>`;
 
 const WEBHOOK_EXAMPLE = `{
   "event": "project.paused",
@@ -279,6 +293,13 @@ export default function VendorApiDocs() {
               [<Code key="d">GET /router-links</Code>, "One router link per country that has live surveys"],
               [<Code key="q">GET /questions</Code>, "The questions we target and set quotas on, with their keys and answer codes"],
               [<Code key="e">{"GET /reconciliation?since={ISO time}"}</Code>, "Your completes approved or rejected since that time (up to 35 days back)"],
+              [<Code key="l">GET /languages</Code>, "Languages and countries with live projects for you, and the router locales with their live survey counts"],
+              [<Code key="st">{"GET /projects/{projectId}/stats"}</Code>, "Live counts for one project: entrants, completes, terminates, over quota, quality terms, closed, conversion – for all suppliers and for your own traffic"],
+              [<Code key="sg">GET /security-groups</Code>, "Live projects that exclude each other (see Entry security)"],
+              [<Code key="bi">GET /blocked-ips</Code>, "System block list: hashed IPs refused on every project"],
+              [<Code key="pbi">{"GET /projects/{projectId}/blocked-ips"}</Code>, "Hashed IPs this project will refuse (one entry per IP, security group)"],
+              [<Code key="el">POST /eligibility</Code>, "Check a respondent before you send them: project open, country, your answers against targeting, already entered, IP and security group"],
+              [<Code key="tr">GET /termination-reasons</Code>, "The status and reason codes used in postbacks and eligibility answers"],
             ]}
           />
           <h3 className="pt-2 font-semibold text-slate-900">GET /projects</h3>
@@ -323,6 +344,8 @@ export default function VendorApiDocs() {
               [<Code key="17">targeting</Code>, "array", <>Who qualifies. Each item: <Code>questionKey</Code>, <Code>question</Code>, <Code>answers</Code> (text) and, for regular projects, <Code>answerCodes</Code>. Age questions also carry <Code>ranges</Code>: <Code>{`{"min":25,"max":34}`}</Code>, with <Code>max: null</Code> for an open band such as 65+</>],
               [<Code key="18">quotas</Code>, "array", <>Open quotas only: a full quota is removed from the list. Each has <Code>name</Code>, <Code>conditions</Code> (one per question; more than one for a nested quota such as Female 25-34), <Code>target</Code>, <Code>completes</Code>, <Code>remaining</Code>. A respondent fits a quota by matching every condition of it</>],
               [<Code key="19">b2b</Code>, "boolean", "Router projects only: true when the survey targets working professionals"],
+              [<Code key="20">securityGroup</Code>, "string | null", "Regular projects: masked ID of the project's security group (projects in a group exclude each other)"],
+              [<Code key="21">uniqueIp</Code>, "boolean", "Regular projects: true when the project allows one entry per IP"],
               [<Code key="20">updatedAt</Code>, "string", "Last change to this project"],
             ]}
           />
@@ -448,6 +471,51 @@ export default function VendorApiDocs() {
           </p>
         </Section>
 
+        <Section id="security" title="Entry security, eligibility and reasons">
+          <p>
+            We check every new entry before the respondent reaches the client survey. A respondent who fails a check comes
+            straight back to you on your <b>Terminate</b> URL, and the postback (if you use one) carries the reason.
+          </p>
+          <ul className="list-disc space-y-1 pl-6">
+            <li><b>Blocked IP</b> (<Code>BLOCKED_IP</Code>): an IP with 2 or more quality terminations in 30 days is blocked on every project for 30 days. List: <Code>GET /blocked-ips</Code>.</li>
+            <li><b>One entry per IP</b> (<Code>DUPLICATE_IP</Code>): on projects with <Code>uniqueIp: true</Code>, an IP that already entered is refused. List: <Code>{"GET /projects/{projectId}/blocked-ips"}</Code>.</li>
+            <li><b>Security group</b> (<Code>SECURITY_GROUP</Code>): projects with the same <Code>securityGroup</Code> exclude each other – a respondent ID or IP that entered one is refused by the others. Groups: <Code>GET /security-groups</Code>.</li>
+          </ul>
+          <p>
+            <b>IP hashes.</b> We never share IP addresses. Every IP in these lists is the SHA-256 hash, in lower-case hex, of the IP
+            as text: IPv4 dotted (<Code>1.2.3.4</Code>), IPv6 in lower case as sent, and <Code>::ffff:1.2.3.4</Code> counts as{" "}
+            <Code>1.2.3.4</Code>. Hash your respondent&apos;s IP the same way to compare. Example: <Code>1.2.3.4</Code> →{" "}
+            <Code>6694f83c9f476da31f5df6bcc520034e7e57d421d247b9d34f49edbfc84a764c</Code>.
+          </p>
+          <h3 className="pt-2 font-semibold text-slate-900">POST /eligibility</h3>
+          <Pre>{ELIGIBILITY_EXAMPLE}</Pre>
+          <p>
+            Send <Code>ip</Code> (we hash it and do not keep it) or your own <Code>ipHash</Code>, and any answers you know, keyed by{" "}
+            <Code>questionKey</Code>. A <Code>true</Code> answer means nothing we can check up front stops this respondent; our
+            pre-screener still decides at entry.
+          </p>
+          <h3 className="pt-2 font-semibold text-slate-900">Termination reasons</h3>
+          <p>
+            <Code>GET /termination-reasons</Code> lists every code with its status and meaning, for example{" "}
+            <Code>CLIENT_TERMINATE</Code>, <Code>PRESCREEN_NOT_QUALIFIED</Code>, <Code>QUOTA_FULL</Code>, <Code>FRAUD_CHECK</Code>,{" "}
+            <Code>COUNTRY_NOT_IN_STUDY</Code>, <Code>SECURITY_GROUP</Code>.
+          </p>
+        </Section>
+
+        <Section id="postback" title="Server-to-server postback (optional)">
+          <p>
+            Give us a URL template and we call it from our server with a GET on <b>every outcome</b> of every respondent you send,
+            in addition to the browser redirect. Placeholders: <Code>[identifier]</Code> (required), <Code>[status]</Code>,{" "}
+            <Code>[reason]</Code>, <Code>[project_id]</Code>, <Code>[cpi]</Code> (payout, completes only), <Code>[client_id]</Code>.
+          </p>
+          <Pre>{POSTBACK_EXAMPLE}</Pre>
+          <ul className="list-disc space-y-1 pl-6">
+            <li><Code>[status]</Code> is one of <Code>COMPLETE</Code>, <Code>TERMINATE</Code>, <Code>OVER_QUOTA</Code>, <Code>QUALITY_TERM</Code>, <Code>SURVEY_CLOSE</Code>; <Code>[reason]</Code> is a code from <Code>GET /termination-reasons</Code>.</li>
+            <li>Signed like our redirects: <Code>hash</Code> = HMAC-SHA256 (hex) of the whole URL before <Code>&amp;hash=</Code>, keyed with your secret.</li>
+            <li>Reply with any 2xx or 3xx within 5 seconds. A network error or 5xx is retried once. A postback can occasionally repeat: treat it as idempotent by <Code>[identifier]</Code> + <Code>[project_id]</Code> + <Code>[status]</Code>.</li>
+          </ul>
+        </Section>
+
         <Section id="recon" title="Reconciliation and invoicing">
           <p>
             You are paid for completes the client <b>approves</b>; rejected completes are not paid. After the client
@@ -471,6 +539,7 @@ export default function VendorApiDocs() {
             <li>The five redirect URLs (complete, terminate, over quota, quality terminate, survey closed)</li>
             <li>A technical contact name and email</li>
             <li>Your webhook URL, if you want webhooks</li>
+            <li>Your S2S postback URL template, if you want postbacks</li>
             <li>The countries you plan to send to</li>
           </ul>
           <p className="font-semibold text-slate-900">What we send you</p>

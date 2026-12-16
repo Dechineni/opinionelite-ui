@@ -77,6 +77,7 @@ export async function GET(req: Request) {
           supplier: supplier.id,
           projectId: projectId || null,
           outcome,
+          identifier: externalId,
         });
         thanks.searchParams.set("next", next);
       }
