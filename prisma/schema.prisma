@@ -36,6 +36,11 @@ model Client {
   refDataUrl     String?
   partnerAuthKey String?
 
+  /// Secure URLs (hashing), e.g. MarketVision: survey links we send get an
+  /// HMAC-SHA256 "signature" parameter, and the client's callbacks must carry one
+  urlHashEnabled Boolean @default(false)
+  urlHashSecret  String?
+
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
   projects      Project[]

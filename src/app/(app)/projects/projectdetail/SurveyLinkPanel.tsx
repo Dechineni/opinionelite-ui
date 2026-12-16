@@ -161,7 +161,8 @@ export default function SurveyLinkPanel({ projectId }: Props) {
             <>
               {data.testUrl && (
                 <a
-                  href={data.testUrl}
+                  // opens through our route so the link is signed when the client requires it
+                  href={`/api/projects/${encodeURIComponent(projectId)}/survey-test`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-2 rounded-lg border border-emerald-600 px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50"
