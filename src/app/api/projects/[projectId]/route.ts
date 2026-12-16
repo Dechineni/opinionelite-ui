@@ -12,6 +12,7 @@ import {
   buildSentryUpdatePayload,
 } from "@/lib/integrations/sentry";
 import { isProjectTypeImmutable } from "@/lib/redirect-status";
+import { syncVendorQuotas } from "@/lib/vendor-api/mappings";
 
 function whereFrom(req: Request, id: string) {
   const by = new URL(req.url).searchParams.get("by");
@@ -70,7 +71,9 @@ export async function PATCH(
   const existing = await prisma.project.findUnique({
     where,
     select: {
+      id: true,
       projectType: true,
+      sampleSize: true,
     },
   });
 
@@ -218,6 +221,15 @@ export async function PATCH(
 
   try {
     const updated = await prisma.project.update({ where, data });
+
+    // sample size raised/lowered: API vendors' copied quotas follow it
+    if (updated.sampleSize !== existing.sampleSize) {
+      try {
+        await syncVendorQuotas(prisma, existing.id, existing.sampleSize, updated.sampleSize);
+      } catch (err) {
+        console.error("vendor quota sync failed:", err);
+      }
+    }
 
     /* ---------------- SENTRY SYNC (EDIT FLOW) ---------------- */
     try {

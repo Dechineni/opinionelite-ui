@@ -35,7 +35,9 @@ const UpdateSchema = z
     // Postback
     postBackUrl: z.string().url().nullable().optional(),
   })
-  .strict();
+  // The edit form also sends fields that can't change here (supplierId, testLink);
+  // ignore them instead of rejecting the whole edit ("Unrecognized keys").
+  .strip();
 
 function badJSON(msg: string, code = 400) {
   return NextResponse.json({ error: msg }, { status: code });

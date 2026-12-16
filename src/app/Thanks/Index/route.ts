@@ -4,6 +4,7 @@ export const preferredRegion = "auto";
 import { NextResponse } from "next/server";
 import { vendorRedirect } from "@/lib/vendor-api/redirects";
 import { getPrisma } from "@/lib/prisma";
+import { activeHashSecret, verifySignedUrl } from "@/lib/url-signing";
 
 const isP2002 = (e: any) => {
   const msg = String(e?.message || "");
@@ -205,7 +206,7 @@ export async function GET(req: Request) {
       memberCode ||
       (!callbackRecid && !looksLikePid(ridIn) ? ridIn : "");
 
-    const mapped = mapAuth(auth);
+    let mapped = mapAuth(auth);
 
     if (!mapped.redirectResult || !mapped.eventOutcome) {
       return NextResponse.json(
@@ -507,6 +508,41 @@ export async function GET(req: Request) {
 
     const pid = redirect.id;
     const projectId = redirect.projectId ?? null;
+
+    /*
+     * Secure URLs (hashing), e.g. MarketVision: when the project's client has
+     * hashing switched on, its redirect back to us must carry a valid
+     * "signature" (HMAC-SHA256 of the whole URL with the shared secret).
+     * Missing or wrong: the claimed status is not accepted. A first result is
+     * recorded as Quality Term; a result already recorded is never changed.
+     */
+    let finalSource = "SURVEY_CALLBACK";
+    if (projectId) {
+      const hashClient = await prisma.project
+        .findUnique({
+          where: { id: projectId },
+          select: { client: { select: { urlHashEnabled: true, urlHashSecret: true } } },
+        })
+        .catch(() => null);
+      const secret = activeHashSecret(hashClient?.client);
+      if (secret) {
+        const check = await verifySignedUrl(req.url, secret);
+        if (check !== "VALID") {
+          console.warn("Callback signature check failed:", { pid, projectId, check });
+          if (redirect.result) {
+            return NextResponse.json(
+              { ok: false, error: "Invalid signature", check },
+              { status: 403 }
+            );
+          }
+          mapped = mapAuth("30");
+          finalSource = `INVALID_SIGNATURE: ${check}`;
+        }
+      }
+    }
+    if (!mapped.redirectResult || !mapped.eventOutcome) {
+      return NextResponse.json({ ok: false, error: "Invalid or missing auth" }, { status: 400 });
+    }
     const supplierId = redirect.supplierId ?? null;
     const externalId = redirect.externalId ?? null;
     const recid = redirect.recid ?? null;
@@ -822,7 +858,7 @@ export async function GET(req: Request) {
               currentStage: "FINALIZED",
               finalOutcome: mapped.eventOutcome,
               finalOutcomeAt: new Date(),
-              finalSource: "SURVEY_CALLBACK",
+              finalSource,
             },
           });
 

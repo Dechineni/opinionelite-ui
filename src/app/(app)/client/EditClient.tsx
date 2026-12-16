@@ -6,6 +6,7 @@ import { TOLUNA_EXTRA_CULTURES, parsePanelGuids, serializePanelGuids } from "@/l
 import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { COUNTRIES } from "@/data/countries";
+import ClientUrlHashingPanel from "./ClientUrlHashingPanel";
 
 type ClientDto = {
   id: string;
@@ -420,6 +421,8 @@ export default function EditClient({ clientId }: { clientId: string }) {
           </button>
         </div>
       </form>
+
+      {clientId ? <ClientUrlHashingPanel clientId={clientId} /> : null}
 
       {successOpen && (
         <div className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-4" role="dialog" aria-modal="true">

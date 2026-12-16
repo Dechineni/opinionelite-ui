@@ -112,7 +112,7 @@ export async function regularFeedVendorIds(prisma: PrismaClient): Promise<string
 export function eventForStatus(prev: string, next: string): VendorEventType | null {
   if (prev === next) return null;
   if (next === "ACTIVE") return "project.resumed";
-  if (next === "INACTIVE") return "project.paused";
+  if (next === "INACTIVE" || next === "PAUSED") return "project.paused";
   if (next === "CLOSED" || next === "INVOICED") return "project.closed";
   return "project.paused";
 }

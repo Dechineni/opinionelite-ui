@@ -3,8 +3,9 @@
 export const runtime = "edge";
 
 import { useState } from "react";
+import { PROJECT_STATUSES, STATUS_LABEL, type ProjectStatusValue } from "@/lib/project-status";
 
-type Status = "ACTIVE" | "CLOSED";
+type Status = ProjectStatusValue;
 
 export default function ProjectStatusControl({
   projectId,
@@ -45,8 +46,9 @@ export default function ProjectStatusControl({
           onChange={(e) => setStatus(e.target.value as Status)}
           className="rounded-md border px-3 py-1.5 text-sm"
         >
-          <option value="ACTIVE">ACTIVE</option>
-          <option value="CLOSED">CLOSED</option>
+          {PROJECT_STATUSES.map((s) => (
+            <option key={s} value={s}>{STATUS_LABEL[s]}</option>
+          ))}
         </select>
 
         <button

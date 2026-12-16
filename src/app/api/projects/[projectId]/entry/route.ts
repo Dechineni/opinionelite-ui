@@ -4,6 +4,7 @@ export const preferredRegion = "auto";
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
 import { isUsableExternalId } from "@/lib/identifiers";
+import { normCountry, respondentCountry } from "@/lib/survey-routing";
 import { validateDrakoAccess, requiresDrakoProtection } from "@/lib/drako/validation";
 
 export async function POST(
@@ -19,6 +20,8 @@ export async function POST(
     const supplierCode = String(body?.supplierId || "").trim();
     const externalId = String(body?.externalId || body?.id || "").trim();
     const recid = String(body?.recid || "").trim();
+    // respondent's country: per-country supplier link (&country=XX) first, else detected from IP
+    const countryCode = respondentCountry({ param: body?.country, ip: req.headers.get("cf-ipcountry") });
 
     if (!projectId || !supplierCode || !externalId) {
       return NextResponse.json(
@@ -88,7 +91,8 @@ export async function POST(
         externalId,
         currentStage: "ENTERED",
         entryCount: 1,
-        recid
+        recid,
+        countryCode,
       },
 
       update: {
@@ -97,7 +101,9 @@ export async function POST(
         entryCount: {
           increment: 1,
         },
-        ...(recid?.trim() ? { recid } : {})
+        ...(recid?.trim() ? { recid } : {}),
+        // a per-country link names the country explicitly: keep it up to date
+        ...(normCountry(body?.country) ? { countryCode: normCountry(body?.country) } : {}),
       },
 
       select: {

@@ -9,7 +9,9 @@ export type ProjectStatus =
   | "INACTIVE"
   | "CLOSED"
   | "INVOICED"
-  | "BID";
+  | "BID"
+  | "BOOKED"
+  | "PAUSED";
 
 type ApiProject = {
   id: string;
@@ -61,6 +63,8 @@ export default function ProjectList() {
     CLOSED: 0,
     INVOICED: 0,
     BID: 0,
+    BOOKED: 0,
+    PAUSED: 0,
   });
   const [loading, setLoading] = useState(false);
 
@@ -111,11 +115,13 @@ export default function ProjectList() {
       <div className="flex items-center gap-3">
         <h1 className="text-lg font-semibold">Projects</h1>
         {pill("ALL", undefined, status === "ALL")}
+        {pill("BID", counts.BID, status === "BID")}
+        {pill("BOOKED", counts.BOOKED, status === "BOOKED")}
         {pill("ACTIVE", counts.ACTIVE, status === "ACTIVE")}
+        {pill("PAUSED", counts.PAUSED, status === "PAUSED")}
         {pill("INACTIVE", counts.INACTIVE, status === "INACTIVE")}
         {pill("CLOSED", counts.CLOSED, status === "CLOSED")}
         {pill("INVOICED", counts.INVOICED, status === "INVOICED")}
-        {pill("BID", counts.BID, status === "BID")}
 
         <input
           className="ml-auto w-80 rounded-lg border border-slate-300 px-3 py-2 text-sm"
