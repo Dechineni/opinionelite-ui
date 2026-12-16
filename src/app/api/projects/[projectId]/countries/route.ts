@@ -81,16 +81,19 @@ export async function PUT(req: Request, ctx: { params: Promise<{ projectId: stri
         where: { projectId: p.id, countryCode: { in: plan.remove } },
       });
     }
-    if (plan.add.length) {
-      await prisma.projectCountry.createMany({
-        data: plan.add.map((countryCode) => ({ projectId: p.id, countryCode })),
-        skipDuplicates: true,
+    // one upsert per country (the Neon HTTP driver has no transactions, so no createMany)
+    for (const countryCode of plan.add) {
+      await prisma.projectCountry.upsert({
+        where: { projectId_countryCode: { projectId: p.id, countryCode } },
+        create: { projectId: p.id, countryCode },
+        update: {},
       });
     }
     if (!plan.multiCountry && p.countryLinkMode !== "SHARED") {
       await prisma.project.update({ where: { id: p.id }, data: { countryLinkMode: "SHARED" } });
     }
-  } catch {
+  } catch (e) {
+    console.error("countries update failed", e);
     return bad("Update failed");
   }
   const fresh = await loadProject(p.id);
