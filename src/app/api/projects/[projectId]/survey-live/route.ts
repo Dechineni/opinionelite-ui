@@ -4,6 +4,9 @@ export const preferredRegion = "auto";
 import { NextResponse } from "next/server";
 import { exitUrl, recordExit, type ExitStatus } from "@/lib/respondent-exit";
 import { getPrisma } from "@/lib/prisma";
+import { isUsableExternalId } from "@/lib/identifiers";
+import { validateDrakoAccess, requiresDrakoProtection } from "@/lib/drako/validation";
+import { claimSurveyLink, respondentCountry, routeRespondent, type CountryRow } from "@/lib/survey-routing";
 
 const isUniqueViolation = (e: any) => {
   const msg = String(e?.message || "");
@@ -55,6 +58,11 @@ type CacheValue = {
   code: string;
   template: string;
   projectType: string;
+  /** "SINGLE" | "MULTI" (unique client link per respondent) */
+  linkType: string;
+  countryCode: string | null;
+  countryLinkMode: string | null;
+  countries: CountryRow[];
 };
 
 type CacheEntry = { v: CacheValue; exp: number };
@@ -92,6 +100,10 @@ async function loadProjectBasicsWithTimeout(
         code: true,
         surveyLiveUrl: true,
         projectType: true,
+        surveyLinkType: true,
+        countryCode: true,
+        countryLinkMode: true,
+        countries: { select: { countryCode: true, surveyLiveUrl: true } },
       },
     }),
     new Promise<null>((_, rej) =>
@@ -102,6 +114,10 @@ async function loadProjectBasicsWithTimeout(
     code: string;
     surveyLiveUrl: string | null;
     projectType: string | null;
+    surveyLinkType: string | null;
+    countryCode: string | null;
+    countryLinkMode: string | null;
+    countries: CountryRow[];
   } | null>;
 }
 
@@ -119,7 +135,31 @@ export async function GET(
   const url = new URL(req.url);
   const supplierId = (url.searchParams.get("supplierId") || "").trim();
   const externalId = (url.searchParams.get("id") || "").trim();
+  const requiresProtection = await requiresDrakoProtection(prisma, supplierId, externalId);
+
+  if (requiresProtection) {
+    const validation =
+      await validateDrakoAccess(
+        prisma,
+        projectId,
+        supplierId
+      );
+
+    if (!validation.valid) {
+      return NextResponse.json(
+        {
+          error:
+            "This survey is currently unavailable.",
+        },
+        {
+          status: validation.status,
+        }
+      );
+    }
+  }
+
   const recid = (url.searchParams.get("recid") || "").trim();
+  const usableExternalId = isUsableExternalId(externalId);
 
   // send the respondent back to the supplier instead of showing a raw error
   const exitTo = async (status: ExitStatus, source: string | null, realProjectId?: string, projectKey?: string) => {
@@ -140,6 +180,10 @@ export async function GET(
   let projectTypeReal = "Adhocs";
   let template = cached?.template ?? "";
   let effectiveRecid = recid;
+  let linkType = cached?.linkType ?? "SINGLE";
+  let primaryCountry: string | null = cached?.countryCode ?? null;
+  let countryLinkMode: string | null = cached?.countryLinkMode ?? null;
+  let extraCountries: CountryRow[] = cached?.countries ?? [];
 
   if (cached) {
     projectIdReal = cached.id;
@@ -165,8 +209,14 @@ export async function GET(
       projectTypeReal = project.projectType || "Adhocs";
       haveRealId = true;
       template = (project.surveyLiveUrl || "").trim();
+      linkType = project.surveyLinkType || "SINGLE";
+      primaryCountry = project.countryCode;
+      countryLinkMode = project.countryLinkMode;
+      extraCountries = project.countries || [];
+      const perCountryLinks =
+        countryLinkMode === "PER_COUNTRY" && extraCountries.some((c) => (c.surveyLiveUrl || "").trim());
 
-      if (!template) {
+      if (!template && linkType !== "MULTI" && !perCountryLinks) {
         // no client survey link (e.g. an old client API project): close, back to supplier
         return exitTo("CLOSE", "NO_SURVEY_LINK", project.id, project.code || project.id);
       }
@@ -176,6 +226,10 @@ export async function GET(
         code: project.code,
         template,
         projectType: projectTypeReal,
+        linkType,
+        countryCode: primaryCountry,
+        countryLinkMode,
+        countries: extraCountries,
       };
 
       memPut(`live:${projectId}`, cacheValue);
@@ -194,7 +248,7 @@ export async function GET(
 
   // If recid is not coming from URL, try to find an existing stored recid.
   // Priority: SurveyRedirect -> Respondent -> SupplierEntry.
-  if (!effectiveRecid && haveRealId && externalId) {
+  if (!effectiveRecid && haveRealId && usableExternalId) {
     const surveyRedirectRecid = await prisma.surveyRedirect.findFirst({
       where: {
         projectId: projectIdReal,
@@ -250,7 +304,7 @@ export async function GET(
     }
   }
 
-  const hasIdentifierToken =
+  let hasIdentifierToken =
     /\[identifier\]/i.test(template) || /\{identifier\}/i.test(template);
 
   const hasRecidToken = /\[recid\]/i.test(template) || /\{recid\}/i.test(template);
@@ -282,7 +336,7 @@ export async function GET(
   // Look for existing SurveyRedirect by natural key.
   let reusableRedirect: { id: string; result: string | null } | null = null;
 
-  if (haveRealId && externalId && supplierId) {
+  if (haveRealId && usableExternalId && supplierId) {
     const existingRedirect = await prisma.surveyRedirect.findFirst({
       where: {
         projectId: projectIdReal,
@@ -434,7 +488,7 @@ export async function GET(
   }
 
   // best-effort respondent ensure
-  if (haveRealId && externalId) {
+  if (haveRealId && usableExternalId) {
     try {
       if (supplierId) {
         const found = await prisma.respondent.findUnique({
@@ -491,6 +545,50 @@ export async function GET(
   // Reuse old pid if null-result row exists.
   const pid = reusableRedirect?.id || id20();
 
+  // ---- country (multi-country studies) and unique client link (multi-link) ----
+  // closed for this respondent: record why and send them back to their supplier
+  const closeBack = (reason: string) =>
+    exitTo("CLOSE", haveRealId ? reason : null, projectIdReal, projectCodeReal || projectIdReal);
+  const multiCountry = extraCountries.length > 0;
+  if (multiCountry || linkType === "MULTI") {
+    let storedCountry: string | null = null;
+    if (multiCountry && haveRealId && supplierId && externalId) {
+      const e = await prisma.supplierEntry.findUnique({
+        where: { projectId_supplierCode_externalId: { projectId: projectIdReal, supplierCode: supplierId, externalId } },
+        select: { countryCode: true },
+      });
+      storedCountry = e?.countryCode ?? null;
+    }
+    const decision = routeRespondent({
+      primaryCountry,
+      extraCountries,
+      countryLinkMode,
+      baseTemplate: template,
+      respondentCountry: respondentCountry({
+        param: url.searchParams.get("country"),
+        stored: storedCountry,
+        ip: req.headers.get("cf-ipcountry"),
+      }),
+    });
+    // respondent's country is not one of the study's countries: back to the supplier as closed
+    if (!decision.ok) return closeBack(decision.reason);
+    template = decision.template;
+    if (linkType === "MULTI") {
+      const claimed = await claimSurveyLink(prisma, {
+        projectId: projectIdReal,
+        pid,
+        claimCountry: decision.claimCountry,
+        supplierCode: supplierId,
+        externalId,
+      });
+      // no unused client link left: back to the supplier as closed
+      if (!claimed) return closeBack("NO_UNIQUE_LINK_LEFT");
+      template = claimed;
+    }
+    hasIdentifierToken = /\[identifier\]/i.test(template) || /\{identifier\}/i.test(template);
+  }
+  if (!template) return closeBack("NO_SURVEY_LINK");
+
   const identifierForClient = isSingleParameterRecontactFlow
     ? effectiveRecid
     : pid;
@@ -533,7 +631,7 @@ export async function GET(
     }
   }
 
-  if (LOG_REDIRECT && haveRealId) {
+  if (LOG_REDIRECT && haveRealId && usableExternalId) {
     try {
       if (reusableRedirect) {
         await prisma.surveyRedirect.update({

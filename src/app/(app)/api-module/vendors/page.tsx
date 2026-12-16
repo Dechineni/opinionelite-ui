@@ -25,6 +25,7 @@ const ENDPOINTS: Array<[string, string]> = [
 function Vendors() {
   const [data, setData] = useState<Resp | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [edit, setEdit] = useState<Vendor | null>(null);
   const [newKey, setNewKey] = useState<{ vendor: string; apiKey: string; webhookSecret: string } | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -61,11 +62,12 @@ function Vendors() {
   const createKey = async (v: Vendor) => {
     if (v.hasKey && !window.confirm(`Replace ${v.name}'s API key? Their current key stops working immediately.`)) return;
     try {
-      const j = await api<{ apiKey: string; webhookSecret: string }>("/api/api-module/vendor-api", {
+      const j = await api<{ apiKey: string; webhookSecret: string; projectsAdded?: number }>("/api/api-module/vendor-api", {
         method: "POST",
         body: JSON.stringify({ action: "createKey", supplierId: v.supplierId }),
       });
       setNewKey({ vendor: v.name, apiKey: j.apiKey, webhookSecret: j.webhookSecret });
+      setInfo(j.projectsAdded ? `Added ${v.name} to ${j.projectsAdded} project${j.projectsAdded === 1 ? "" : "s"} already shared with API vendors.` : null);
       load();
     } catch (e: any) {
       setError(String(e.message || e));
@@ -75,7 +77,8 @@ function Vendors() {
   const save = async () => {
     if (!edit) return;
     try {
-      await api("/api/api-module/vendor-api", { method: "POST", body: JSON.stringify({ action: "save", ...edit }) });
+      const j = await api<{ projectsAdded?: number }>("/api/api-module/vendor-api", { method: "POST", body: JSON.stringify({ action: "save", ...edit }) });
+      setInfo(j?.projectsAdded ? `Added ${edit.name} to ${j.projectsAdded} project${j.projectsAdded === 1 ? "" : "s"} already shared with API vendors.` : null);
       setEdit(null);
       load();
     } catch (e: any) {
@@ -110,6 +113,7 @@ function Vendors() {
           {pctMsg ? <span className="text-slate-500">{pctMsg}</span> : null}
         </div>
         {error ? <p className="mb-2 text-sm text-red-600">{error}</p> : null}
+        {info ? <p className="mb-2 text-sm text-emerald-700">{info}</p> : null}
         <div className="overflow-x-auto">
           <table className={ui.table}>
             <thead className={ui.thead}>
@@ -164,6 +168,7 @@ function Vendors() {
           share also get clientCpi), nRequired,
           devices, surveyLink, targeting (from the pre-screener), open quotas.
         </p>
+        <div className="overflow-x-auto">
         <table className={ui.table}>
           <tbody>
             {ENDPOINTS.map(([ep, what]) => (
@@ -174,6 +179,7 @@ function Vendors() {
             ))}
           </tbody>
         </table>
+        </div>
         <p className="mt-3 text-sm text-slate-600">
           Webhooks (optional): we POST JSON events <code className="rounded bg-slate-100 px-1">project.published</code>,{" "}
           <code className="rounded bg-slate-100 px-1">project.paused</code>, <code className="rounded bg-slate-100 px-1">project.resumed</code>,{" "}

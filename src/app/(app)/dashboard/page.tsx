@@ -132,8 +132,8 @@ export default function DashboardPage() {
         <div className="bg-white rounded-xl shadow overflow-hidden flex flex-col h-full">
           <CardHeader title="Recent Project List Surveys" />
 
-          <div className="p-4 overflow-y-auto flex-1">
-            <table className="w-full text-sm h-full" style={{ tableLayout: "fixed" }}>
+          <div className="p-4 overflow-auto flex-1">
+            <table className="w-full min-w-[560px] text-sm h-full" style={{ tableLayout: "fixed" }}>
               <thead>
                 <tr className="border-b border-gray-200">
                   <th className="text-left py-2 text-blue-900">ProjectCode</th>
@@ -182,8 +182,8 @@ export default function DashboardPage() {
         <div className="bg-white rounded-xl shadow overflow-hidden flex flex-col h-full">
           <CardHeader title="Recent API Project List Surveys" />
 
-          <div className="p-4 overflow-y-auto flex-1">
-            <table className="w-full text-sm h-full" style={{ tableLayout: "fixed" }}>
+          <div className="p-4 overflow-auto flex-1">
+            <table className="w-full min-w-[560px] text-sm h-full" style={{ tableLayout: "fixed" }}>
               <thead>
                 <tr className="border-b border-gray-200">
                   <th className="text-left py-2 text-blue-900">ProjectCode</th>

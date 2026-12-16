@@ -7,6 +7,7 @@
 export const runtime = "edge";
 export const preferredRegion = "auto";
 
+import { ensureVendorMappings } from "@/lib/vendor-api/mappings";
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
 import { isLoggedIn } from "@/lib/api-module/auth";
@@ -102,7 +103,9 @@ export async function POST(req: Request) {
       }
       // mark the vendor as an API vendor in the vendor list
       await prisma.supplier.update({ where: { id: supplierId }, data: { api: true } });
-      return NextResponse.json({ ok: true, apiKey: key, webhookSecret, replaced: !!existing });
+      // access is now on: add the vendor to projects already shared with API vendors
+      const projectsAdded = await ensureVendorMappings(prisma, { origin: new URL(req.url).origin, supplierIds: [supplierId] });
+      return NextResponse.json({ ok: true, apiKey: key, webhookSecret, replaced: !!existing, projectsAdded });
     }
 
     const access = await prisma.vendorApiAccess.findUnique({ where: { supplierId } });
@@ -139,7 +142,12 @@ export async function POST(req: Request) {
         webhookUrl: webhookUrl || null,
       },
     });
-    return NextResponse.json({ ok: true });
+    // access on for regular projects: add the vendor to projects already shared with API vendors
+    let projectsAdded = 0;
+    if (b.enabled !== false && b.regularEnabled !== false) {
+      projectsAdded = await ensureVendorMappings(prisma, { origin: new URL(req.url).origin, supplierIds: [supplierId] });
+    }
+    return NextResponse.json({ ok: true, projectsAdded });
   } catch (err: any) {
     return NextResponse.json({ error: "Failed to save vendor API settings", detail: String(err?.message ?? err) }, { status: 500 });
   }

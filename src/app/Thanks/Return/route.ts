@@ -14,6 +14,8 @@ export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
+import { isDrakoSupplier } from "@/lib/drako/server";
+import { isReservedDrakoId } from "@/lib/drako/validation";
 import { fillIdentifier, vendorRedirect, type RedirectOutcome } from "@/lib/vendor-api/redirects";
 
 const OUTCOME: Record<string, RedirectOutcome> = {
@@ -38,6 +40,12 @@ export async function GET(req: Request) {
   const thanks = new URL("/Thanks", url.origin);
   thanks.searchParams.set("status", statusRaw);
 
+  // DRAKO traffic always stays on our internal Thanks page. The reserved
+  // respondent ID also protects this path if a supplier key is missing or changed.
+  if (isDrakoSupplier(supplierKey) || isReservedDrakoId(externalId)) {
+    return NextResponse.redirect(thanks.toString(), 302);
+  }
+
   try {
     if (supplierKey && externalId) {
       const prisma = getPrisma();
@@ -45,6 +53,7 @@ export async function GET(req: Request) {
         where: { OR: [{ id: supplierKey }, { code: supplierKey }] },
         select: {
           id: true,
+          code: true,
           terminateUrl: true,
           overQuotaUrl: true,
           qualityTermUrl: true,
@@ -61,7 +70,8 @@ export async function GET(req: Request) {
               ? supplier?.qualityTermUrl
               : supplier?.surveyCloseUrl;
 
-      if (supplier && tpl) {
+      // A supplier may be supplied by database ID rather than by code.
+      if (supplier && tpl && !isDrakoSupplier(supplier.code)) {
         const next = await vendorRedirect(prisma, {
           url: fillIdentifier(tpl, externalId),
           supplier: supplier.id,

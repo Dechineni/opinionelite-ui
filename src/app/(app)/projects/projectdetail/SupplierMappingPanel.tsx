@@ -2,10 +2,8 @@
 "use client";
 export const runtime = "edge";
 
+import { supplierCountryLinks } from "@/lib/survey-routing";
 import React, { useEffect, useMemo, useState } from "react";
-
-import Link from "next/link";
-
 import { Copy } from "lucide-react";
 
 type SupplierLite = { id: string; code: string; name: string };
@@ -23,6 +21,9 @@ type MapRow = {
   // flattened for display (derived from include: { supplier: ... })
   supplierCode?: string;
   supplierName?: string;
+
+  isDrako?: boolean;
+  drakoCampaignUrl?: string | null;
 
   // server fields
   quota: number; // DB column for supplier quota
@@ -71,6 +72,15 @@ export default function SupplierMappingPanel({ projectId }: { projectId: string 
   // project code for SupplierUrl
   const [projectCode, setProjectCode] = useState<string>(projectId);
 
+  // multi-country studies: a supplier link per country as well as the single link
+  const [studyCountries, setStudyCountries] = useState<string[]>([]);
+  useEffect(() => {
+    fetch(`/api/projects/${encodeURIComponent(projectId)}/survey-links`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setStudyCountries(Array.isArray(j?.countries) ? j.countries.map((c: any) => String(c.countryCode)) : []))
+      .catch(() => setStudyCountries([]));
+  }, [projectId]);
+
   // accordion + edit state
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -112,6 +122,7 @@ export default function SupplierMappingPanel({ projectId }: { projectId: string 
       ...r,
       supplierCode: r.supplier?.code ?? r.supplierCode ?? "",
       supplierName: r.supplier?.name ?? r.supplierName ?? "",
+      isDrako: Boolean(r.isDrako),
       quota: r.quota ?? 0,
     }));
   }
@@ -411,7 +422,54 @@ export default function SupplierMappingPanel({ projectId }: { projectId: string 
   function SupplierUrlCell(r: MapRow) {
     const url = buildSupplierUrl(projectCode, r.supplierCode);
     if (url === "—") return <span>—</span>;
+    const perCountry = supplierCountryLinks(url, studyCountries).slice(1);
     return (
+      <div className="flex flex-col gap-1">
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-emerald-700 hover:underline break-all"
+          title={url}
+        >
+          {url}
+        </a>
+        {perCountry.length ? (
+          <>
+            <span className="text-xs text-slate-500">Single link: country detected from the respondent&apos;s connection</span>
+            <details className="text-xs">
+              <summary className="cursor-pointer text-slate-600">Per-country links ({perCountry.length})</summary>
+              <ul className="mt-1 space-y-1">
+                {perCountry.map((l) => (
+                  <li key={l.country} className="flex items-start gap-2">
+                    <span className="w-7 shrink-0 font-mono font-semibold text-slate-600">{l.country}</span>
+                    <span className="break-all text-slate-700">{l.url}</span>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(l.url)}
+                      className="shrink-0 rounded border border-slate-300 px-1.5 py-0.5 hover:bg-slate-50"
+                    >
+                      Copy
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </>
+        ) : null}
+      </div>
+    );
+  }
+
+  function DrakoUrlCell(r: MapRow) {
+  const url = r.drakoCampaignUrl;
+
+  if (!url) {
+    return <span>—</span>;
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
       <a
         href={url}
         target="_blank"
@@ -421,7 +479,16 @@ export default function SupplierMappingPanel({ projectId }: { projectId: string 
       >
         {url}
       </a>
-    );
+
+      <button
+        type="button"
+        onClick={() => copyToClipboard(url)}
+        className="w-fit rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50"
+      >
+        Copy Landing URL
+      </button>
+    </div>
+  );
   }
 
   return (
@@ -437,6 +504,7 @@ export default function SupplierMappingPanel({ projectId }: { projectId: string 
               <th className="px-3 py-2">CPI</th>
               <th className="px-3 py-2">SupplierProjectId</th>
               <th className="px-3 py-2">SupplierUrl</th>
+              <th className="px-3 py-2">DRAKO Campaign Landing Url</th>
               <th className="px-3 py-2">TestLink</th>
               <th className="px-3 py-2">Action</th>
             </tr>
@@ -445,7 +513,7 @@ export default function SupplierMappingPanel({ projectId }: { projectId: string 
           <tbody>
             {loading && (
               <tr>
-                <td className="px-3 py-6 text-center text-slate-500" colSpan={9}>
+                <td className="px-3 py-6 text-center text-slate-500" colSpan={10}>
                   Loading…
                 </td>
               </tr>
@@ -453,7 +521,7 @@ export default function SupplierMappingPanel({ projectId }: { projectId: string 
 
             {!loading && rows.length === 0 && (
               <tr>
-                <td className="px-3 py-6 text-center text-slate-500" colSpan={9}>
+                <td className="px-3 py-6 text-center text-slate-500" colSpan={10}>
                   No Supplier Mapped
                 </td>
               </tr>
@@ -475,6 +543,13 @@ export default function SupplierMappingPanel({ projectId }: { projectId: string 
                   <td className="px-3 py-2">{r.supplierProjectId ?? "—"}</td>
                   <td className="px-3 py-2">
                     <SupplierUrlCell {...r} />
+                  </td>
+                  <td className="px-3 py-2">
+                    {r.isDrako ? (
+                      <DrakoUrlCell {...r} />
+                    ) : (
+                      <span>—</span>
+                    )}
                   </td>
                   <td className="px-3 py-2">—</td>
                   <td className="px-3 py-2">

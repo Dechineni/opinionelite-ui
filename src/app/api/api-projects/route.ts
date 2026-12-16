@@ -11,7 +11,9 @@ type ProjectStatus =
   | "INACTIVE"
   | "CLOSED"
   | "INVOICED"
-  | "BID";
+  | "BID"
+  | "BOOKED"
+  | "PAUSED";
 
 type ProjectLifecycleCounts = {
   entrants: number;
@@ -180,6 +182,8 @@ export async function GET(req: Request) {
       CLOSED: 0,
       INVOICED: 0,
       BID: 0,
+      BOOKED: 0,
+      PAUSED: 0,
     };
 
     for (const group of grouped) {
