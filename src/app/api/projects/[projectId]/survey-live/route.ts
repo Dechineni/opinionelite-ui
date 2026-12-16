@@ -2,6 +2,7 @@ export const runtime = "edge";
 export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
+import { exitUrl, recordExit, type ExitStatus } from "@/lib/respondent-exit";
 import { getPrisma } from "@/lib/prisma";
 import { isUsableExternalId } from "@/lib/identifiers";
 import { validateDrakoAccess, requiresDrakoProtection } from "@/lib/drako/validation";
@@ -160,6 +161,17 @@ export async function GET(
   const recid = (url.searchParams.get("recid") || "").trim();
   const usableExternalId = isUsableExternalId(externalId);
 
+  // send the respondent back to the supplier instead of showing a raw error
+  const exitTo = async (status: ExitStatus, source: string | null, realProjectId?: string, projectKey?: string) => {
+    if (source && realProjectId && supplierId && externalId) {
+      await recordExit(prisma, { projectId: realProjectId, supplierCode: supplierId, externalId, status, source });
+    }
+    return NextResponse.redirect(
+      exitUrl(url.origin, { status, projectKey: projectKey || projectId, supplierId, externalId, recid }),
+      302
+    );
+  };
+
   const cached = memGet(`live:${projectId}`);
 
   let projectIdReal = projectId;
@@ -180,7 +192,14 @@ export async function GET(
     haveRealId = true;
   } else {
     try {
-      const project = await loadProjectBasicsWithTimeout(prisma, projectId);
+      // busy database: wait longer and try once more before giving up
+      let project: Awaited<ReturnType<typeof loadProjectBasicsWithTimeout>>;
+      try {
+        project = await loadProjectBasicsWithTimeout(prisma, projectId, 4000);
+      } catch (first: any) {
+        if (first?.message !== "db-timeout") throw first;
+        project = await loadProjectBasicsWithTimeout(prisma, projectId, 6000);
+      }
       if (!project) {
         return NextResponse.json({ error: "Project not found." }, { status: 404 });
       }
@@ -198,10 +217,8 @@ export async function GET(
         countryLinkMode === "PER_COUNTRY" && extraCountries.some((c) => (c.surveyLiveUrl || "").trim());
 
       if (!template && linkType !== "MULTI" && !perCountryLinks) {
-        return NextResponse.json(
-          { error: "Live survey URL is not configured for this project." },
-          { status: 400 }
-        );
+        // no client survey link (e.g. an old client API project): close, back to supplier
+        return exitTo("CLOSE", "NO_SURVEY_LINK", project.id, project.code || project.id);
       }
 
       const cacheValue: CacheValue = {
@@ -336,6 +353,7 @@ export async function GET(
     if (existingRedirect) {
       // final result means already attempted
       if (existingRedirect.result) {
+        if (supplierId && externalId) return exitTo("TERMINATE", null);
         return NextResponse.json(
           {
             error: "Survey already attempted.",
@@ -528,15 +546,9 @@ export async function GET(
   const pid = reusableRedirect?.id || id20();
 
   // ---- country (multi-country studies) and unique client link (multi-link) ----
-  const closeBack = () => {
-    const back = new URL("/Thanks/Return", url.origin);
-    back.searchParams.set("status", "CLOSE");
-    back.searchParams.set("projectId", projectCodeReal || projectIdReal);
-    if (supplierId) back.searchParams.set("supplierId", supplierId);
-    if (externalId) back.searchParams.set("id", externalId);
-    if (recid) back.searchParams.set("recid", recid);
-    return NextResponse.redirect(back.toString(), 302);
-  };
+  // closed for this respondent: record why and send them back to their supplier
+  const closeBack = (reason: string) =>
+    exitTo("CLOSE", haveRealId ? reason : null, projectIdReal, projectCodeReal || projectIdReal);
   const multiCountry = extraCountries.length > 0;
   if (multiCountry || linkType === "MULTI") {
     let storedCountry: string | null = null;
@@ -559,7 +571,7 @@ export async function GET(
       }),
     });
     // respondent's country is not one of the study's countries: back to the supplier as closed
-    if (!decision.ok) return closeBack();
+    if (!decision.ok) return closeBack(decision.reason);
     template = decision.template;
     if (linkType === "MULTI") {
       const claimed = await claimSurveyLink(prisma, {
@@ -570,14 +582,12 @@ export async function GET(
         externalId,
       });
       // no unused client link left: back to the supplier as closed
-      if (!claimed) return closeBack();
+      if (!claimed) return closeBack("NO_UNIQUE_LINK_LEFT");
       template = claimed;
     }
     hasIdentifierToken = /\[identifier\]/i.test(template) || /\{identifier\}/i.test(template);
   }
-  if (!template) {
-    return NextResponse.json({ error: "Live survey URL is not configured for this project." }, { status: 400 });
-  }
+  if (!template) return closeBack("NO_SURVEY_LINK");
 
   const identifierForClient = isSingleParameterRecontactFlow
     ? effectiveRecid
@@ -657,6 +667,7 @@ export async function GET(
         });
 
         if (existingRedirect?.result) {
+          if (supplierId && externalId) return exitTo("TERMINATE", null);
           return NextResponse.json(
             {
               error: "Survey already attempted.",
