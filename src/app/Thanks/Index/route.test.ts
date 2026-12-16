@@ -57,6 +57,14 @@ vi.mock("@/lib/vendor-api/redirects", () => ({
     vendorRedirect: vi.fn(async (_prisma: unknown, options: { url: string }) => options.url),
 }));
 
+// Existing callback fixtures represent clients with URL hashing disabled.
+// Prisma queries return promises; the new configuration lookup must do so too.
+beforeEach(() => {
+    mockPrisma.project.findUnique.mockResolvedValue({
+        client: { urlHashEnabled: false, urlHashSecret: null },
+    });
+});
+
 // AUTH STATUS MAPPING
 describe("Thanks/Index - auth status mapping", () => {
 
