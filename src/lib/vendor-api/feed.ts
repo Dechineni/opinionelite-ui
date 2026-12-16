@@ -15,6 +15,7 @@ import { MIN_ROUTER_CPI, TOLUNA_LOCALES } from "@/lib/api-module/router";
 import { safeJson } from "@/lib/api-module/router-db";
 import type { VendorContext } from "./keys";
 import { loadVendorCpiSettings, routerVendorCpi, vendorCpi } from "./cpi";
+import { vendorNRequired } from "./mappings";
 import { maskedClientId } from "./client-id";
 import { ageRanges, isAgeKey, isoCountry, questionKey, type AgeRange } from "./targeting";
 
@@ -162,14 +163,20 @@ export async function regularProjects(
       select: { projectId: true, prescreenQuestionId: true, quotaName: true, prescreenQuestionTitle: true, targetCompletes: true, completes: true },
     }),
     prisma.supplierEntry.groupBy({
-      by: ["projectId"],
+      by: ["projectId", "supplierCode"],
       where: { projectId: { in: ids }, finalOutcome: "COMPLETE" },
       _count: { _all: true },
     }),
   ]);
 
   const mapBy = new Map(maps.map((m) => [m.projectId, m]));
-  const doneBy = new Map(completes.map((c) => [c.projectId, c._count._all]));
+  // completes per project (all suppliers) and this vendor's own completes
+  const doneBy = new Map<string, number>();
+  const vendorDoneBy = new Map<string, number>();
+  for (const c of completes) {
+    doneBy.set(c.projectId, (doneBy.get(c.projectId) ?? 0) + c._count._all);
+    if (c.supplierCode === vendor.supplierCode) vendorDoneBy.set(c.projectId, c._count._all);
+  }
   const [clientIds, startsBy] = await Promise.all([
     maskedClientIds(projects.map((p) => p.clientId)),
     entrantsBy(prisma, ids),
@@ -230,7 +237,12 @@ export async function regularProjects(
         return v.shownClientCpi != null ? { cpi: v.cpi, clientCpi: v.shownClientCpi } : { cpi: v.cpi };
       })(),
       currency: p.currency || "USD",
-      nRequired: Math.max(0, (map?.quota ?? p.sampleSize) - done),
+      nRequired: vendorNRequired({
+        sampleSize: p.sampleSize,
+        projectCompletes: done,
+        vendorQuota: map?.quota,
+        vendorCompletes: vendorDoneBy.get(p.id) ?? 0,
+      }),
       completes: done,
       entrants: startsBy.get(p.id) ?? 0,
       devices: { desktop: p.desktop, mobile: p.mobile, tablet: p.tablet },
