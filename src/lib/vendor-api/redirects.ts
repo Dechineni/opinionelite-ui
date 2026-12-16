@@ -18,6 +18,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { loadVendorCpiSettings, routerVendorCpi, vendorCpi } from "./cpi";
 import { maskedClientId } from "./client-id";
+import { inBackground, lookupReason, sendPostback, statusOf } from "./postback";
 
 export type RedirectOutcome = "COMPLETE" | "TERMINATE" | "OVERQUOTA" | "QUALITYTERM" | "CLOSE";
 
@@ -93,7 +94,14 @@ export async function verifySignedUrl(fullUrl: string, secret: string): Promise<
  */
 export async function vendorRedirect(
   prisma: PrismaClient,
-  args: { url: string; supplier: string | null | undefined; projectId?: string | null; outcome: RedirectOutcome }
+  args: {
+    url: string;
+    supplier: string | null | undefined;
+    projectId?: string | null;
+    outcome: RedirectOutcome;
+    /** the respondent's ID at the supplier: needed for the S2S postback */
+    identifier?: string | null;
+  }
 ): Promise<string> {
   const { url, outcome } = args;
   const supplierKey = String(args.supplier || "").trim();
@@ -102,23 +110,25 @@ export async function vendorRedirect(
   try {
     const supplier = await prisma.supplier.findFirst({
       where: { OR: [{ id: supplierKey }, { code: supplierKey }] },
-      select: { id: true },
+      select: { id: true, code: true },
     });
     if (!supplier) return url;
 
     const access = await prisma.vendorApiAccess.findUnique({
       where: { supplierId: supplier.id },
-      select: { enabled: true, cpiMode: true, payoutPct: true, shownClientCpiPct: true, webhookSecret: true },
+      select: { enabled: true, cpiMode: true, payoutPct: true, shownClientCpiPct: true, webhookSecret: true, postbackUrl: true },
     });
     if (!access || !access.enabled) return url;
 
     const params: Record<string, string | null> = {};
+    let projectRef: { id: string; code: string } | null = null;
     if (args.projectId) {
       const project = await prisma.project.findFirst({
         where: { OR: [{ id: args.projectId }, { code: args.projectId }] },
-        select: { code: true, clientId: true, projectCpi: true, vendorCpiOverride: true, apiSurveySelection: { select: { id: true } } },
+        select: { id: true, code: true, clientId: true, projectCpi: true, vendorCpiOverride: true, apiSurveySelection: { select: { id: true } } },
       });
       if (project) {
+        projectRef = { id: project.id, code: project.code };
         params.project_id = project.code;
         params.client_id = await maskedClientId(project.clientId);
         if (outcome === "COMPLETE" && project.apiSurveySelection) {
@@ -143,6 +153,31 @@ export async function vendorRedirect(
           params.cpi = v.cpi.toFixed(2);
         }
       }
+    }
+
+    // S2S postback, in the background: the respondent's redirect does not wait for it
+    const identifier = String(args.identifier || "").trim();
+    if (access.postbackUrl && identifier && projectRef) {
+      const p = projectRef;
+      const supplierCode = supplier.code;
+      await inBackground(
+        (async () => {
+          const reason = await lookupReason(prisma, { projectId: p.id, supplierCode, identifier, outcome });
+          await sendPostback(prisma, {
+            supplierId: supplier.id,
+            template: access.postbackUrl as string,
+            secret: access.webhookSecret,
+            fields: {
+              identifier,
+              status: statusOf(outcome),
+              reason,
+              projectId: p.code,
+              cpi: outcome === "COMPLETE" ? params.cpi ?? "" : "",
+              clientId: params.client_id ?? "",
+            },
+          });
+        })()
+      );
     }
 
     const withParams = addParams(url, params);

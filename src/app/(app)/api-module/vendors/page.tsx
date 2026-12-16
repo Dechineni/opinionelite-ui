@@ -9,7 +9,7 @@ type Vendor = {
   supplierId: string; code: string; name: string; apiVendor: boolean; hasKey: boolean; keyPrefix: string | null;
   enabled: boolean; regularEnabled: boolean; routerEnabled: boolean; routerDirectLinks?: boolean; routerSupplier: "on" | "off" | "none";
   cpiMode: "STANDARD" | "SHARED"; payoutPct: number | null; shownClientCpiPct: number;
-  webhookUrl: string; hasWebhookSecret: boolean; lastUsedAt: string | null;
+  webhookUrl: string; postbackUrl?: string; hasWebhookSecret: boolean; lastUsedAt: string | null;
 };
 type Ev = { id: string; vendor: string; type: string; projectCode: string | null; status: string; error: string | null; createdAt: string };
 type Resp = { vendors: Vendor[]; publishedRegularProjects: number; origin: string; events: Ev[] };
@@ -282,6 +282,18 @@ function Vendors() {
             <label className="block text-sm">
               <span className="mb-1 block font-medium text-slate-700">Webhook URL (optional, https)</span>
               <input className={`${ui.input} w-full`} placeholder="https://vendor.com/opinion-elite/webhook" value={edit.webhookUrl} onChange={(e) => setEdit({ ...edit, webhookUrl: e.target.value })} />
+            </label>
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium text-slate-700">S2S postback URL (optional)</span>
+              <input
+                className={`${ui.input} w-full font-mono text-xs`}
+                placeholder="https://vendor.com/pb?uid=[identifier]&status=[status]&reason=[reason]&pid=[project_id]&cpi=[cpi]"
+                value={edit.postbackUrl ?? ""}
+                onChange={(e) => setEdit({ ...edit, postbackUrl: e.target.value })}
+              />
+              <span className="mt-1 block text-xs text-slate-500">
+                We call this URL from our server on every outcome, signed with &hash= (their secret). Must contain [identifier].
+              </span>
             </label>
           </div>
         </Modal>
