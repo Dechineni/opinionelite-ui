@@ -6,7 +6,7 @@ import { vendorRedirect } from "@/lib/vendor-api/redirects";
 import { getPrisma } from "@/lib/prisma";
 import { activeHashSecret, verifySignedUrl } from "@/lib/url-signing";
 import { blockIpIfRepeated } from "@/lib/respondent-security";
-import { usesRecid } from "@/lib/recontact-links";
+import { findRecontact1ByClientValue, usesRecid } from "@/lib/recontact-links";
 
 const isP2002 = (e: any) => {
   const msg = String(e?.message || "");
@@ -317,6 +317,20 @@ export async function GET(req: Request) {
      * - If multiple pending rows match, stop instead of guessing the wrong
      *   project attempt/vendor externalId.
      */
+    /*
+     * Recontact-1: the client may return its own respondent ID (e.g. APID),
+     * which is a parameter of the client link we sent the respondent to.
+     * Only Recontact-1 attempts are searched, so other flows are unchanged.
+     */
+    if (!redirect && (callbackRecid || ridIn || memberCode)) {
+      const clientValue = callbackRecid || ridIn || memberCode;
+      const r1 = await findRecontact1ByClientValue(prisma, clientValue, callbackProjectRef || null).catch((e) => {
+        console.error("Recontact-1 client-ID callback lookup failed:", e);
+        return null;
+      });
+      if (r1) redirect = r1 as typeof redirect;
+    }
+
     if (!redirect && callbackRecid) {
       if (!callbackProjectRef) {
         return NextResponse.json(
