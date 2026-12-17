@@ -16,7 +16,7 @@ import { safeJson } from "@/lib/api-module/router-db";
 import type { VendorContext } from "./keys";
 import { loadVendorCpiSettings, routerVendorCpi, vendorCpi } from "./cpi";
 import { vendorNRequired } from "./mappings";
-import { maskedClientId } from "./client-id";
+import { maskedClientId, maskedGroupId } from "./client-id";
 import { ageRanges, isAgeKey, isoCountry, questionKey, type AgeRange } from "./targeting";
 
 export type VendorTargeting = {
@@ -69,6 +69,10 @@ export type VendorProject = {
   /** open quotas only; a quota that is full is removed */
   quotas: VendorQuota[];
   b2b?: boolean;
+  /** regular projects in a security group exclude each other: a respondent (or IP) that entered one is refused by the others */
+  securityGroup?: string | null;
+  /** true when the project allows one entry per IP */
+  uniqueIp?: boolean;
   updatedAt: string;
 };
 
@@ -138,6 +142,7 @@ export async function regularProjects(
       id: true, code: true, name: true, projectType: true, status: true, countryCode: true, languageCode: true, clientId: true,
       ir: true, loi: true, sampleSize: true, projectCpi: true, vendorCpiOverride: true, currency: true, mobile: true, tablet: true,
       desktop: true, preScreen: true, quotasEnabled: true, vendorApiEnabled: true, updatedAt: true, vendorApiChangedAt: true,
+      groupId: true, uniqueIp: true,
     },
   });
   if (projects.length === 0) return [];
@@ -181,6 +186,10 @@ export async function regularProjects(
     maskedClientIds(projects.map((p) => p.clientId)),
     entrantsBy(prisma, ids),
   ]);
+  const groupIds = new Map<string, string>();
+  for (const g of new Set(projects.map((p) => p.groupId).filter(Boolean) as string[])) {
+    groupIds.set(g, (await maskedGroupId(g)) as string);
+  }
   const questionById = new Map(questions.map((q) => [q.id, q]));
 
   return projects.map((p) => {
@@ -228,6 +237,8 @@ export async function regularProjects(
       country: isoCountry(p.countryCode),
       language: languageOf(p.languageCode),
       clientId: clientIds.get(p.clientId) ?? "CL-UNKNOWN",
+      securityGroup: p.groupId ? groupIds.get(p.groupId) ?? null : null,
+      uniqueIp: !!p.uniqueIp,
       ir: p.ir,
       loi: p.loi,
       // per project, from this project's client CPI and the vendor's rule;

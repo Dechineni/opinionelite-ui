@@ -8,6 +8,7 @@ import { isUsableExternalId } from "@/lib/identifiers";
 import { validateDrakoAccess, requiresDrakoProtection } from "@/lib/drako/validation";
 import { claimSurveyLink, respondentCountry, routeRespondent, type CountryRow } from "@/lib/survey-routing";
 import { activeHashSecret, signUrl } from "@/lib/url-signing";
+import { checkEntrySecurity, ipHash, requestIp } from "@/lib/respondent-security";
 
 const isUniqueViolation = (e: any) => {
   const msg = String(e?.message || "");
@@ -66,6 +67,10 @@ type CacheValue = {
   countries: CountryRow[];
   /** client's Secure URLs (hashing) secret when switched on, else null */
   hashSecret: string | null;
+  /** entry checks: one entry per IP, and the project's security group */
+  uniqueIp: boolean;
+  uniqueIpDepth: number | null;
+  groupId: string | null;
 };
 
 type CacheEntry = { v: CacheValue; exp: number };
@@ -108,6 +113,9 @@ async function loadProjectBasicsWithTimeout(
         countryLinkMode: true,
         countries: { select: { countryCode: true, surveyLiveUrl: true } },
         client: { select: { urlHashEnabled: true, urlHashSecret: true } },
+        uniqueIp: true,
+        uniqueIpDepth: true,
+        groupId: true,
       },
     }),
     new Promise<null>((_, rej) =>
@@ -123,6 +131,9 @@ async function loadProjectBasicsWithTimeout(
     countryLinkMode: string | null;
     countries: CountryRow[];
     client: { urlHashEnabled: boolean; urlHashSecret: string | null } | null;
+    uniqueIp: boolean;
+    uniqueIpDepth: number | null;
+    groupId: string | null;
   } | null>;
 }
 
@@ -190,6 +201,9 @@ export async function GET(
   let countryLinkMode: string | null = cached?.countryLinkMode ?? null;
   let extraCountries: CountryRow[] = cached?.countries ?? [];
   let hashSecret: string | null = cached?.hashSecret ?? null;
+  let uniqueIp = cached?.uniqueIp ?? false;
+  let uniqueIpDepth: number | null = cached?.uniqueIpDepth ?? null;
+  let groupId: string | null = cached?.groupId ?? null;
 
   if (cached) {
     projectIdReal = cached.id;
@@ -220,6 +234,9 @@ export async function GET(
       countryLinkMode = project.countryLinkMode;
       extraCountries = project.countries || [];
       hashSecret = activeHashSecret(project.client);
+      uniqueIp = !!project.uniqueIp;
+      uniqueIpDepth = project.uniqueIpDepth ?? null;
+      groupId = project.groupId ?? null;
       const perCountryLinks =
         countryLinkMode === "PER_COUNTRY" && extraCountries.some((c) => (c.surveyLiveUrl || "").trim());
 
@@ -238,6 +255,9 @@ export async function GET(
         countryLinkMode,
         countries: extraCountries,
         hashSecret,
+        uniqueIp,
+        uniqueIpDepth,
+        groupId,
       };
 
       memPut(`live:${projectId}`, cacheValue);
@@ -548,6 +568,24 @@ export async function GET(
     } catch {
       // ignore
     }
+  }
+
+  // New attempt only: blocked IP, one entry per IP, security group (Project Group).
+  // A respondent coming back to their own attempt is never blocked by it.
+  if (!reusableRedirect && haveRealId && usableExternalId && supplierId && externalId) {
+    const block = await checkEntrySecurity(prisma, {
+      projectId: projectIdReal,
+      supplierCode: supplierId,
+      externalId,
+      ipHash: await ipHash(requestIp(req)),
+      uniqueIp,
+      uniqueIpDepth,
+      groupId,
+    }).catch((e) => {
+      console.error("[survey-live] entry security check failed:", e);
+      return null;
+    });
+    if (block) return exitTo("TERMINATE", block, projectIdReal, projectCodeReal || projectIdReal);
   }
 
   // Reuse old pid if null-result row exists.

@@ -7,6 +7,7 @@
 export const runtime = "edge";
 export const preferredRegion = "auto";
 
+import { validPostbackTemplate } from "@/lib/vendor-api/postback";
 import { ensureVendorMappings } from "@/lib/vendor-api/mappings";
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
@@ -47,6 +48,7 @@ export async function GET(req: Request) {
         payoutPct: a?.payoutPct == null ? null : Number(a.payoutPct),
         shownClientCpiPct: a ? Number(a.shownClientCpiPct) : 50,
         webhookUrl: a?.webhookUrl ?? "",
+        postbackUrl: a?.postbackUrl ?? "",
         hasWebhookSecret: !!a?.webhookSecret,
         lastUsedAt: a?.lastUsedAt ?? null,
       };
@@ -115,6 +117,14 @@ export async function POST(req: Request) {
     if (webhookUrl && !/^https:\/\//i.test(webhookUrl)) {
       return NextResponse.json({ error: "Webhook URL must start with https://" }, { status: 400 });
     }
+    const postbackRaw = String(b.postbackUrl ?? "").trim();
+    const postbackUrl = postbackRaw ? validPostbackTemplate(postbackRaw) : null;
+    if (postbackRaw && !postbackUrl) {
+      return NextResponse.json(
+        { error: "Postback URL must be an http(s) URL containing [identifier] (other placeholders: [status], [reason], [project_id], [cpi], [client_id])" },
+        { status: 400 }
+      );
+    }
     const pct = (v: unknown) => {
       if (v === null || v === undefined || String(v).trim() === "") return null;
       const n = Number(v);
@@ -140,6 +150,7 @@ export async function POST(req: Request) {
         routerEnabled: b.routerEnabled !== false,
         routerDirectLinks: b.routerDirectLinks === true,
         webhookUrl: webhookUrl || null,
+        postbackUrl,
       },
     });
     // access on for regular projects: add the vendor to projects already shared with API vendors
