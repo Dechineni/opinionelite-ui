@@ -252,6 +252,8 @@ export async function GET(req: Request) {
             },
           })
         : null;
+    // the row type of a callback match (named here, before any null narrowing)
+    type CallbackRedirect = NonNullable<typeof redirect>;
 
     if (!redirect && callbackExternalId) {
       redirect = await prisma.surveyRedirect.findFirst({
@@ -328,7 +330,7 @@ export async function GET(req: Request) {
         console.error("Recontact-1 client-ID callback lookup failed:", e);
         return null;
       });
-      if (r1) redirect = r1 as typeof redirect;
+      if (r1) redirect = r1 as unknown as CallbackRedirect;
     }
 
     if (!redirect && callbackRecid) {
