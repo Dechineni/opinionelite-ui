@@ -6,6 +6,7 @@ import { vendorRedirect } from "@/lib/vendor-api/redirects";
 import { getPrisma } from "@/lib/prisma";
 import { activeHashSecret, verifySignedUrl } from "@/lib/url-signing";
 import { blockIpIfRepeated } from "@/lib/respondent-security";
+import { usesRecid } from "@/lib/recontact-links";
 
 const isP2002 = (e: any) => {
   const msg = String(e?.message || "");
@@ -355,7 +356,7 @@ export async function GET(req: Request) {
         );
       }
 
-      if (callbackProject.projectType !== "Recontact") {
+      if (!usesRecid(callbackProject.projectType)) {
         return NextResponse.json(
           {
             ok: false,

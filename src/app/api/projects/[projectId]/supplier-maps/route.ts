@@ -7,6 +7,7 @@ import { getPrisma } from "@/lib/prisma";
 import { z } from "zod";
 import { isDrakoSupplier } from "@/lib/drako/server";
 import { getDrakoBaseUrl } from "@/lib/drako/url-config";
+import { usesRecid } from "@/lib/recontact-links";
 
 /* ----------------------------- helpers ----------------------------- */
 
@@ -119,7 +120,7 @@ function buildSupplierUrl(opts: {
   let url = `${ui}/Survey?projectId=${projectCode}&supplierId=${supplierCode}&id=[identifier]`;
 
   // FOR RECONTACT PROJECTS, APPEND RECID PARAMETER TO THE URL
-  if(projectType === "Recontact")
+  if (usesRecid(projectType))
   {
     url += "&recid=[recid]";
   }

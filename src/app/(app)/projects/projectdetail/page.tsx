@@ -4,6 +4,7 @@ import { redirect, notFound } from "next/navigation";
 import Link from "next/link";
 import { getPrisma } from "@/lib/prisma";
 import SurveyLinkPanel from "./SurveyLinkPanel";
+import RecontactLinksPanel from "./RecontactLinksPanel";
 import SupplierMappingPanel from "./SupplierMappingPanel";
 import PrescreenPanel from "./PrescreenPanel";
 import SupplierMappedSummary from "./SupplierMappedSummary";
@@ -222,7 +223,10 @@ export default async function ProjectDetail({
       </div>
 
       {tab === "survey" ? (
-        <SurveyLinkPanel projectId={projectId} />
+        <>
+          <SurveyLinkPanel projectId={projectId} />
+          {projectType === "Recontact-1" ? <RecontactLinksPanel projectId={projectId} /> : null}
+        </>
       ) : tab === "supplier" ? (
         <SupplierMappingPanel projectId={projectId} />
       ) : tab === "report" ? (

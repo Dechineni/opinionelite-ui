@@ -9,6 +9,7 @@ import { validateDrakoAccess, requiresDrakoProtection } from "@/lib/drako/valida
 import { claimSurveyLink, respondentCountry, routeRespondent, type CountryRow } from "@/lib/survey-routing";
 import { activeHashSecret, signUrl } from "@/lib/url-signing";
 import { checkEntrySecurity, ipHash, requestIp } from "@/lib/respondent-security";
+import { RECONTACT_1 } from "@/lib/recontact-links";
 
 const isUniqueViolation = (e: any) => {
   const msg = String(e?.message || "");
@@ -240,7 +241,8 @@ export async function GET(
       const perCountryLinks =
         countryLinkMode === "PER_COUNTRY" && extraCountries.some((c) => (c.surveyLiveUrl || "").trim());
 
-      if (!template && linkType !== "MULTI" && !perCountryLinks) {
+      // Recontact-1 takes each respondent's own link from the uploaded list
+      if (!template && linkType !== "MULTI" && !perCountryLinks && project.projectType !== RECONTACT_1) {
         // no client survey link (e.g. an old client API project): close, back to supplier
         return exitTo("CLOSE", "NO_SURVEY_LINK", project.id, project.code || project.id);
       }
@@ -633,6 +635,28 @@ export async function GET(
     }
     hasIdentifierToken = /\[identifier\]/i.test(template) || /\{identifier\}/i.test(template);
   }
+
+  // ---- Recontact-1: the respondent ID (recid) picks the respondent's own client link ----
+  if (projectTypeReal === RECONTACT_1) {
+    if (!effectiveRecid) return closeBack("NO_RECONTACT_ID");
+    const own = await prisma.recontactLink.findUnique({
+      where: { projectId_recid: { projectId: projectIdReal, recid: effectiveRecid } },
+      select: { id: true, url: true },
+    });
+    if (!own) return closeBack("NOT_IN_RECONTACT_LIST");
+    const doneBefore = await prisma.surveyRedirect.findFirst({
+      where: { projectId: projectIdReal, recid: effectiveRecid, result: "COMPLETE", NOT: { id: pid } },
+      select: { id: true },
+    });
+    if (doneBefore) return closeBack("RECONTACT_ALREADY_DONE");
+    template = own.url;
+    hasIdentifierToken = /\[identifier\]/i.test(template) || /\{identifier\}/i.test(template);
+    await prisma.$executeRaw`
+      UPDATE "RecontactLink"
+      SET "firstUsedAt" = coalesce("firstUsedAt", now()), "lastPid" = ${pid}, "lastExternalId" = ${externalId || null}
+      WHERE "id" = ${own.id}`.catch((e: unknown) => console.error("[survey-live] recontact link mark failed:", e));
+  }
+
   if (!template) return closeBack("NO_SURVEY_LINK");
 
   const identifierForClient = isSingleParameterRecontactFlow

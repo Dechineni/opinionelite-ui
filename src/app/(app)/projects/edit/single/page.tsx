@@ -420,6 +420,7 @@ export default function EditSingleProject() {
             >
               <option value="Adhocs">Adhocs</option>
               <option value="Recontact">Recontact</option>
+              <option value="Recontact-1">Recontact-1 (link per respondent)</option>
             </select>
 
             <p className="mt-1 text-xs text-slate-500">
