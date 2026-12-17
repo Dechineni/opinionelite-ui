@@ -166,6 +166,7 @@ model Project {
   vendorApiChangedAt DateTime?
   /// fixed CPI for API vendors on this project (overrides their % rule); null = use the rule
   vendorCpiOverride  Decimal?  @db.Decimal(10, 2)
+  recontactLinks        RecontactLink[]
 }
 
 model ProjectQuota {
@@ -802,4 +803,22 @@ model BlockedIp {
   updatedAt    DateTime @updatedAt
 
   @@index([blockedUntil])
+}
+
+/// "Recontact-1": the client's own survey link for each respondent ID (uploaded per project).
+model RecontactLink {
+  id             String    @id @default(cuid())
+  projectId      String
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// respondent ID the supplier sends as recid
+  recid          String
+  url            String
+  createdAt      DateTime  @default(now())
+  /// first time a respondent was sent to this link
+  firstUsedAt    DateTime?
+  /// the latest attempt: our pid and the supplier's session ID
+  lastPid        String?
+  lastExternalId String?
+
+  @@unique([projectId, recid])
 }

@@ -1,4 +1,5 @@
 // File: src/lib/supplier-url.ts
+import { usesRecid } from "./recontact-links";
 export type SupplierUrlOptions = {
   uiBase: string;
   projectCode: string;
@@ -27,7 +28,7 @@ export function buildSupplierUrl(opts: SupplierUrlOptions) {
     `&id=[identifier]`;
 
  // GET PROJECT TYPE AND REMOVE ANY LEADING/TRAILING SPACES
-  if ((opts.projectType || "").trim() === "Recontact") {
+  if (usesRecid(opts.projectType)) {
     url = appendRecidIfNeeded(url);
   }
  // RETURN THE GENERATED SUPPLIER URL

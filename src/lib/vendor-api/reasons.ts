@@ -22,6 +22,9 @@ export type ReasonCode =
   | "NO_SURVEY_LINK"
   | "PROJECT_CLOSED"
   | "ALREADY_ENTERED"
+  | "NO_RECONTACT_ID"
+  | "NOT_IN_RECONTACT_LIST"
+  | "RECONTACT_ALREADY_DONE"
   | "OTHER";
 
 export const REASONS: Array<{ code: ReasonCode; status: string; description: string }> = [
@@ -43,6 +46,9 @@ export const REASONS: Array<{ code: ReasonCode; status: string; description: str
   { code: "NO_UNIQUE_LINK_LEFT", status: "SURVEY_CLOSE", description: "The client's unique survey links ran out." },
   { code: "NO_SURVEY_LINK", status: "SURVEY_CLOSE", description: "The study has no client survey link." },
   { code: "PROJECT_CLOSED", status: "SURVEY_CLOSE", description: "The project was paused or closed." },
+  { code: "NO_RECONTACT_ID", status: "SURVEY_CLOSE", description: "Recontact study: no respondent ID (recid) was sent." },
+  { code: "NOT_IN_RECONTACT_LIST", status: "SURVEY_CLOSE", description: "Recontact study: the respondent ID is not on the client's list." },
+  { code: "RECONTACT_ALREADY_DONE", status: "SURVEY_CLOSE", description: "Recontact study: this respondent already completed." },
   { code: "ALREADY_ENTERED", status: "", description: "Eligibility check only: this respondent ID already entered the project." },
   { code: "OTHER", status: "", description: "Any other reason." },
 ];

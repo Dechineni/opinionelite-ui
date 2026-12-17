@@ -5,6 +5,7 @@ export const runtime = "edge";
 import { supplierCountryLinks } from "@/lib/survey-routing";
 import React, { useEffect, useMemo, useState } from "react";
 import { Copy } from "lucide-react";
+import { usesRecid } from "@/lib/recontact-links";
 
 type SupplierLite = { id: string; code: string; name: string };
 
@@ -151,7 +152,7 @@ export default function SupplierMappingPanel({ projectId }: { projectId: string 
     let url = `${uiOrigin}/Survey?projectId=${p}&supplierId=${s}&id=[identifier]`;
 
     // FOR RECONTACT PROJECTS, APPEND RECID PARAMETER
-    if(projectType === "Recontact")
+    if (usesRecid(projectType))
     {
       url += "&recid=[recid]";
     }

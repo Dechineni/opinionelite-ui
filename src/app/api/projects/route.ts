@@ -10,6 +10,7 @@ import {
   buildSentryPayload,
 } from "@/lib/integrations/sentry";
 import { buildSupplierUrl } from "@/lib/supplier-url";
+import { RECONTACT_1 } from "@/lib/recontact-links";
 
 /* ----------------------------- helpers ----------------------------- */
 
@@ -449,7 +450,8 @@ export async function POST(req: Request) {
         name: b.name ?? b.projectName,
         managerEmail: b.manager ?? b.managerEmail,
         category: b.category ?? "",
-        projectType: b.projectType === "Recontact" ? "Recontact" : "Adhocs",
+        projectType:
+          b.projectType === "Recontact" || b.projectType === RECONTACT_1 ? b.projectType : "Adhocs",
         description: b.description ?? null,
 
         countryCode: b.country ?? b.countryCode,
