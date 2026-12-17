@@ -186,6 +186,7 @@ export async function POST(req: Request) {
             url: fillIdentifier(tpl, session.rid),
             supplier: rs?.supplierId,
             outcome: "TERMINATE",
+            identifier: session.rid,
           })
         : null;
       return NextResponse.json({ redirectUrl, noMatch: true });

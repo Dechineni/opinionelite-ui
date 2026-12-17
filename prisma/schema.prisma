@@ -230,6 +230,9 @@ model SupplierEntry {
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
+  /// SHA-256 of the respondent's IP at entry (the IP itself is not stored)
+  ipHash String?
+
   @@unique([projectId, supplierCode, externalId], map: "SupplierEntry_unique_respondent")
   @@index([projectId])
   @@index([supplierCode])
@@ -240,6 +243,8 @@ model SupplierEntry {
   @@index([finalOutcome])
   @@index([finalSource])
   @@index([firstEnteredAt])
+  @@index([projectId, ipHash])
+  @@index([ipHash])
 }
 
 /// A supplier mapped to a project (1 row per supplier per project)
@@ -625,6 +630,9 @@ model VendorApiAccess {
   shownClientCpiPct Decimal  @default(50) @db.Decimal(5, 2)
   webhookUrl     String?
   webhookSecret  String?
+  /// S2S postback: we GET this URL on every respondent outcome; placeholders
+  /// [identifier] [status] [reason] [project_id] [cpi]; signed with hash=
+  postbackUrl    String?
   lastUsedAt     DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -783,4 +791,15 @@ model ProjectSurveyLink {
   createdAt    DateTime  @default(now())
 
   @@index([projectId, countryCode, claimedAt])
+}
+
+/// System block list of respondent IPs (hashed). Auto: 2+ quality terminations from an IP in 30 days.
+model BlockedIp {
+  ipHash       String   @id
+  reason       String
+  blockedUntil DateTime
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([blockedUntil])
 }

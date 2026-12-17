@@ -95,6 +95,7 @@ describe("Thanks/Return DRAKO compatibility", () => {
       supplier: supplier.id,
       projectId: "SR0172",
       outcome,
+      identifier: "respondent-1",
     });
   });
 
