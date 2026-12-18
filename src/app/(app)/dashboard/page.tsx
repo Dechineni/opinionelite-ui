@@ -8,24 +8,11 @@ export const runtime = "edge";
 
 import React, { useEffect, useState } from "react";
 import { CalendarCheck, ClipboardX, FileX } from "lucide-react";
-
-type ProjectStatus =
-  | "ACTIVE"
-  | "INACTIVE"
-  | "CLOSED";
-
-type ApiProject = {
-  c: number;
-  id: string;
-  code: string;
-  name: string;
-};
-
-type ApiResp = {
-  items: ApiProject[];
-  total: number;
-  statusCounts: Record<ProjectStatus, number>;
-};
+import {
+  isDashboardResponse,
+  type ApiProject,
+  type ProjectStatus,
+} from "./dashboard-response";
 
 /* ---------- Card Header ---------- */
 const CardHeader = ({ title }: { title: string }) => (
@@ -81,6 +68,11 @@ function StatusCard({
 
 /* ---------- Dashboard ---------- */
 export default function DashboardPage() {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+
   const [rows, setRows] = useState<ApiProject[]>([]);
   const [counts, setCounts] = useState<Record<ProjectStatus, number>>({
     ACTIVE: 0,
@@ -94,46 +86,96 @@ export default function DashboardPage() {
     CLOSED: 0,
   });
 
-  useEffect(() => {
-    // fetch recent projects and recent API projects in parallel
-    Promise.all([
-      fetch("/api/projects?page=1&pageSize=5").then((r) => r.json()),
-      fetch("/api/api-projects?page=1&pageSize=5").then((r) => r.json()),
-    ])
-      .then(([projResp, apiResp]: [ApiResp, ApiResp]) => {
-        setRows(projResp.items || []);
-        setCounts(
-          projResp.statusCounts || {
-            ACTIVE: 0,
-            INACTIVE: 0,
-            CLOSED: 0,
-          }
-        );
+    useEffect(() => {
+    const controller = new AbortController();
 
-        setApiRows(apiResp.items || []);
-        setApiCounts(
-          apiResp.statusCounts || {
-            ACTIVE: 0,
-            INACTIVE: 0,
-            CLOSED: 0,
-          }
-        );
+    setLoading(true);
+    setError(null);
+    setLoaded(false);
+
+    // Fetch Dashboard data using one summary API request.
+    fetch("/api/dashboard/dashboard-summary", {
+      signal: controller.signal,
+      cache: "no-store",
+    })
+      .then((r) => {
+        if (!r.ok) throw new Error(`Dashboard API failed: ${r.status}`);
+        return r.json();
       })
-      .catch((err) => {
+      .then((data: unknown) => {
+        if (controller.signal.aborted) return;
+
+        if (!isDashboardResponse(data)) {
+          throw new Error("Invalid Dashboard response");
+        }
+
+        // Normal Projects
+        setRows(data.projects.items);
+
+        setCounts(data.projects.statusCounts);
+
+        // API Projects
+        setApiRows(data.apiProjects.items);
+
+        setApiCounts(data.apiProjects.statusCounts);
+
+        setLoaded(true);
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+
         console.error("Failed to load dashboard data:", err);
+
+        setError("Failed to load Dashboard data. Please try again.");
+        setLoaded(false);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       });
-  }, []);
+
+    return () => {
+      controller.abort();
+    };
+  }, [refreshKey]);
 
   return (
     <div className="p-6 space-y-6 bg-gray-50 min-h-screen">
 
+      {/* ---------- Dashboard Loading ---------- */}
+      {loading && (
+        <div className="text-center text-gray-500 py-6">
+          Loading Dashboard data...
+        </div>
+      )}
+
+      {/* ---------- Dashboard Error ---------- */}
+      {error && (
+        <div
+          role="alert"
+          className="bg-red-50 border border-red-200 rounded-xl p-4 text-center"
+        >
+          <p className="text-red-600 text-sm">{error}</p>
+
+          <button
+            type="button"
+            onClick={() => setRefreshKey((prev) => prev + 1)}
+            className="mt-3 px-4 py-2 bg-slate-700 text-white rounded-lg text-sm"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* ---------- Recent Active Surveys + API Project List ---------- */}
+      {loaded && !loading && !error && (
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
         <div className="bg-white rounded-xl shadow overflow-hidden flex flex-col h-full">
           <CardHeader title="Recent Project List Surveys" />
 
-          <div className="p-4 overflow-auto flex-1">
-            <table className="w-full min-w-[560px] text-sm h-full" style={{ tableLayout: "fixed" }}>
+          <div className="p-4 overflow-y-auto flex-1">
+            <table className="w-full text-sm h-full" style={{ tableLayout: "fixed" }}>
               <thead>
                 <tr className="border-b border-gray-200">
                   <th className="text-left py-2 text-blue-900">ProjectCode</th>
@@ -182,8 +224,8 @@ export default function DashboardPage() {
         <div className="bg-white rounded-xl shadow overflow-hidden flex flex-col h-full">
           <CardHeader title="Recent API Project List Surveys" />
 
-          <div className="p-4 overflow-auto flex-1">
-            <table className="w-full min-w-[560px] text-sm h-full" style={{ tableLayout: "fixed" }}>
+          <div className="p-4 overflow-y-auto flex-1">
+            <table className="w-full text-sm h-full" style={{ tableLayout: "fixed" }}>
               <thead>
                 <tr className="border-b border-gray-200">
                   <th className="text-left py-2 text-blue-900">ProjectCode</th>
@@ -229,6 +271,7 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+      )}
 
     </div>
   );
