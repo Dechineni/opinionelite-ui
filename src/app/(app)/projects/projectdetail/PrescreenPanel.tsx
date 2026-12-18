@@ -1,6 +1,8 @@
 // FILE: src/app/(app)/projects/projectdetail/PrescreenPanel.tsx
 "use client";
 import React, { useMemo, useState, useEffect } from "react";
+import { readXlsxFirstSheet } from "@/lib/xlsx-lite";
+import { parseZipList } from "@/lib/zipcodes";
 
 /* ----------------------------- tiny UI helpers ----------------------------- */
 const Label = ({
@@ -1089,7 +1091,212 @@ type SavedRow = {
   question: string;
   controlType: ControlType;
   sortOrder: number; // used for stable suffix numbering
+  textType?: string | null;
+  /** ZIPCODE text questions: how many qualifying ZIP codes are set (0 = any ZIP) */
+  zipCount?: number;
 };
+
+/* ------------------------- ZIP code list (ZIPCODE text questions) ------------------------- */
+function ZipCodesModal({
+  projectId,
+  row,
+  onClose,
+  onSaved,
+}: {
+  projectId: string;
+  row: SavedRow | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [codes, setCodes] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [text, setText] = useState("");
+  const [fileName, setFileName] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const url = row ? `/api/projects/${projectId}/prescreen/question/${row.id}/zipcodes` : "";
+
+  const load = async () => {
+    if (!url) return;
+    setLoading(true);
+    try {
+      const r = await fetch(url, { cache: "no-store" });
+      const j = await r.json();
+      setCodes(Array.isArray(j?.codes) ? j.codes : []);
+    } catch {
+      setCodes([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    setText("");
+    setFileName("");
+    setMsg(null);
+    if (row) load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [row?.id]);
+
+  if (!row) return null;
+
+  const preview = parseZipList(text);
+
+  const onFile = async (f: File | null) => {
+    if (!f) return;
+    setFileName(f.name);
+    setMsg(null);
+    try {
+      if (/\.xlsx$/i.test(f.name)) {
+        const rows = await readXlsxFirstSheet(await f.arrayBuffer());
+        setText(rows.map((r) => r.join(",")).join("\n"));
+      } else {
+        setText(await f.text());
+      }
+    } catch (e: any) {
+      setMsg({ ok: false, text: `Could not read ${f.name}: ${e?.message || e}. Save it as .xlsx or .csv and try again.` });
+    }
+  };
+
+  const save = async (mode: "replace" | "add") => {
+    if (!text.trim()) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch(url, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, mode }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j?.error || "Could not save the ZIP codes.");
+      const skipped = Number(j?.skippedCount || 0);
+      setMsg({
+        ok: true,
+        text:
+          `Saved. ${Number(j.count).toLocaleString()} ZIP codes in the list` +
+          (mode === "add" ? ` (${Number(j.added).toLocaleString()} new)` : "") +
+          (skipped ? `. Skipped ${skipped} entries that aren't valid codes: ${(j.skipped || []).slice(0, 10).join(", ")}` : "") +
+          ".",
+      });
+      setText("");
+      setFileName("");
+      await load();
+      onSaved();
+    } catch (e: any) {
+      setMsg({ ok: false, text: e?.message || "Could not save the ZIP codes." });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clearAll = async () => {
+    if (!window.confirm("Remove the whole ZIP code list? Every ZIP will then qualify.")) return;
+    setBusy(true);
+    try {
+      await fetch(url, { method: "DELETE" });
+      setMsg({ ok: true, text: "List cleared. Every ZIP now qualifies." });
+      await load();
+      onSaved();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[180] flex items-center justify-center bg-black/40 p-4">
+      <div className="flex max-h-[90vh] w-[min(760px,95vw)] flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+        <div className="flex items-center justify-between bg-slate-800 px-5 py-3 text-white">
+          <div className="text-base font-semibold">Qualifying ZIP codes: {row.title}</div>
+          <button onClick={onClose} className="rounded px-2 py-1 text-xl leading-none hover:bg-white/10">
+            ×
+          </button>
+        </div>
+        <div className="space-y-4 overflow-auto p-5 text-sm">
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-slate-700">
+            Respondents whose ZIP / postal code is <b>not</b> in this list are terminated at the pre-screener. The list is
+            also sent to API vendors as this question&apos;s targeting. With no list, every ZIP qualifies. ZIP+4 answers
+            (10001-1234) match their 5-digit ZIP.
+          </div>
+
+          <div>
+            <div className="mb-1 font-medium text-slate-800">
+              Current list:{" "}
+              {loading ? "loading…" : codes.length === 0 ? "none (every ZIP qualifies)" : `${codes.length.toLocaleString()} ZIP codes`}
+            </div>
+            {codes.length > 0 && (
+              <div className="max-h-28 overflow-auto rounded border border-slate-200 p-2 font-mono text-xs text-slate-600">
+                {codes.slice(0, 500).join(", ")}
+                {codes.length > 500 ? ` … and ${(codes.length - 500).toLocaleString()} more` : ""}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <Label>Paste ZIP codes (one per line, or separated by commas) or upload a file</Label>
+            <textarea
+              className="h-40 w-full rounded-lg border border-slate-300 p-2 font-mono text-xs outline-none focus:ring-2 focus:ring-emerald-500/30"
+              placeholder={"10001\n10002\n10003"}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              disabled={busy}
+            />
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              <label className="cursor-pointer rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                <span>{fileName ? fileName : "Upload a file (.xlsx, .csv or .txt)"}</span>
+                <input
+                  type="file"
+                  accept=".xlsx,.csv,.txt,.tsv"
+                  className="hidden"
+                  onChange={(e) => onFile(e.target.files?.[0] ?? null)}
+                  disabled={busy}
+                />
+              </label>
+              {text.trim() && (
+                <span className="text-xs text-slate-600">
+                  {preview.codes.length.toLocaleString()} codes found
+                  {preview.skipped.length ? `, ${preview.skipped.length} invalid will be skipped` : ""}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {msg && (
+            <div className={`rounded-md px-3 py-2 text-xs ${msg.ok ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700"}`}>
+              {msg.text}
+            </div>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-5 py-3">
+          <button
+            onClick={clearAll}
+            disabled={busy || codes.length === 0}
+            className="rounded-md px-3 py-2 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-40"
+          >
+            Clear list
+          </button>
+          <div className="flex gap-2">
+            <button
+              onClick={() => save("add")}
+              disabled={busy || !preview.codes.length || codes.length === 0}
+              className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              Add to list
+            </button>
+            <button
+              onClick={() => save("replace")}
+              disabled={busy || !preview.codes.length}
+              className="rounded-md bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700 disabled:opacity-40"
+            >
+              {busy ? "Saving…" : codes.length ? "Replace list" : "Save list"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 type PreScreenPanelProps = {
   projectId: string;
@@ -1117,6 +1324,7 @@ export default function PrescreenPanel({
 
   // Edit modal
   const [editOpen, setEditOpen] = useState(false);
+  const [zipRow, setZipRow] = useState<SavedRow | null>(null);
   const [editDraft, setEditDraft] = useState<CreatedQuestion | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -1225,6 +1433,8 @@ export default function PrescreenPanel({
             question: String(row.question ?? ""),
             controlType: String(row.controlType ?? "TEXT") as ControlType,
             sortOrder: Number(row.sortOrder ?? 0),
+            textType: row.textType ?? null,
+            zipCount: Number(row.zipCount ?? 0),
           };
         })
         .filter(Boolean) as SavedRow[];
@@ -1523,11 +1733,23 @@ export default function PrescreenPanel({
                         <td className="px-4 py-2">{q.question}</td>
                         <td className="px-4 py-2">
                           {q.controlType === "TEXT"
-                            ? "Text"
+                            ? q.textType === "ZIPCODE"
+                              ? "Text (ZIP)"
+                              : "Text"
                             : q.controlType[0] + q.controlType.slice(1).toLowerCase()}
+                          {q.controlType === "TEXT" && q.textType === "ZIPCODE" && (
+                            <button
+                              type="button"
+                              onClick={() => setZipRow(q)}
+                              className="ml-2 rounded border border-teal-600 px-2 py-0.5 text-xs font-medium text-teal-700 hover:bg-teal-50"
+                            >
+                              {q.zipCount ? `ZIP list (${q.zipCount.toLocaleString()})` : "Add ZIP codes"}
+                            </button>
+                          )}
                         </td>
                         <td className="px-2 py-2">
                           <div className="flex items-center gap-1">
+                            {q.controlType !== "TEXT" && (
                             <IconButton title="Sync to Quotas" onClick={() => handleSync(q.id)}>
                               {syncingQuestionId === q.id ? (
                                 <span className="text-xs">...</span> 
@@ -1535,6 +1757,7 @@ export default function PrescreenPanel({
                               <SyncIcon />
                               )}
                             </IconButton>
+                            )}
                             <IconButton title="Edit" onClick={() => handleEdit(q.id)}>
                               <PencilIcon />
                             </IconButton>
@@ -1636,6 +1859,13 @@ export default function PrescreenPanel({
           noText="No"
           onYes={confirmYes}
           onNo={confirmNo}
+        />
+
+        <ZipCodesModal
+          projectId={projectId}
+          row={zipRow}
+          onClose={() => setZipRow(null)}
+          onSaved={loadSavedList}
         />
 
         {/* Delete success dialog */}

@@ -51,7 +51,12 @@ export async function GET(
     include: { options: { orderBy: { sortOrder: "asc" } } },
   });
 
-  return NextResponse.json({ items }, { headers: NO_STORE_HEADERS });
+  // text questions: send only how many codes a ZIP list has, not the list itself
+  const out = items.map((q) =>
+    q.controlType === "TEXT" ? { ...q, options: [], zipCount: q.textType === "ZIPCODE" ? q.options.length : 0 } : q
+  );
+
+  return NextResponse.json({ items: out }, { headers: NO_STORE_HEADERS });
 }
 
 // --- POST: create a new question with stable sortOrder ---------------------

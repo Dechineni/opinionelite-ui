@@ -86,7 +86,8 @@ function PrescreenInner() {
                 // same length rule the page applies to typed answers
                 const min = q.textMinLength ?? 0;
                 const max = q.textMaxLength ?? 0;
-                if (!(min && raw.length < min) && !(max && max > 0 && raw.length > max)) prefill[q.id] = raw;
+                const zipBad = q.textType === "ZIPCODE" && postalCodeError(raw, country) != null;
+                if (!zipBad && !(min && raw.length < min) && !(max && max > 0 && raw.length > max)) prefill[q.id] = raw;
               } else if (q.controlType === "CHECKBOX") {
                 const codes = matchChoices(opts, raw);
                 if (codes) prefill[q.id] = codes;

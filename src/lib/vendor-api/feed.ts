@@ -29,6 +29,8 @@ export type VendorTargeting = {
   answerCodes?: string[];
   /** age questions: each answer as numbers; max null = and over */
   ranges?: AgeRange[];
+  /** "ZIPCODE": answers are the qualifying ZIP / postal codes; a respondent with any other ZIP is terminated */
+  answerType?: "ZIPCODE";
 };
 
 export type VendorQuota = {
@@ -159,6 +161,7 @@ export async function regularProjects(
       orderBy: { sortOrder: "asc" },
       select: {
         id: true, projectId: true, title: true, question: true, controlType: true, textMinLength: true, textMaxLength: true,
+        textType: true,
         options: { select: { label: true, value: true, enabled: true, validate: true }, orderBy: { sortOrder: "asc" } },
       },
     }),
@@ -200,6 +203,17 @@ export async function regularProjects(
           .filter((q) => q.projectId === p.id)
           .map((q): VendorTargeting => {
             const key = questionKey(q.title || q.question);
+            if (q.controlType === "TEXT" && q.textType === "ZIPCODE") {
+              // a ZIP code list: only these ZIPs qualify (no list = any ZIP, so no targeting)
+              const zips = q.options.filter((o) => o.enabled && o.validate);
+              return {
+                questionKey: key,
+                question: q.question || q.title,
+                answerType: "ZIPCODE" as const,
+                answers: zips.map((o) => o.label),
+                answerCodes: zips.map((o) => o.value || o.label),
+              };
+            }
             if (q.controlType === "TEXT") {
               // a typed-in number with limits, e.g. age 18 to 65
               const min = q.textMinLength ?? 0;

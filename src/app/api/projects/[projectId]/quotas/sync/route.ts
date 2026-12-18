@@ -89,6 +89,19 @@ export async function POST(
             );
         }
 
+        if (question.controlType === "TEXT") {
+            return NextResponse.json(
+                {
+                    message:
+                        "A text question (such as a ZIP code list) can't be synced to quotas.",
+                },
+                {
+                    status: 400,
+                    headers: NO_STORE_HEADERS,
+                }
+            );
+        }
+
         // Sync quotas based on the question and its options
         const mappedOptions =
             question.options.filter(

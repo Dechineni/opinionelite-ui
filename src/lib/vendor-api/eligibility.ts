@@ -3,6 +3,7 @@
 // The pure checks live here so they can be tested; the route adds the database ones.
 
 import type { VendorProject, VendorTargeting } from "./feed";
+import { zipInList, zipSet } from "../zipcodes";
 
 export type EligibilityReason = { code: string; detail?: string };
 
@@ -27,6 +28,10 @@ export function targetingMatch(t: VendorTargeting, given: string[] | undefined):
     if (ages.length) {
       return ages.some((a) => t.ranges!.some((r) => a >= r.min && (r.max == null || a <= r.max)));
     }
+  }
+  if (t.answerType === "ZIPCODE") {
+    const zips = zipSet([...t.answers, ...(t.answerCodes || [])].map((value) => ({ value })));
+    return given.some((g) => zipInList(g, zips));
   }
   const ok = new Set([...t.answers, ...(t.answerCodes || [])].map(norm));
   return given.some((g) => ok.has(g));

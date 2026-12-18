@@ -124,7 +124,10 @@ export async function GET(
     });
 
     // Pending = not yet answered
-    const pending = questions.filter((q) => !answeredSet.has(q.id));
+    // a text question's options (e.g. a ZIP code list) are for checking on the server, not for the page
+    const pending = questions
+      .filter((q) => !answeredSet.has(q.id))
+      .map((q) => (q.controlType === "TEXT" ? { ...q, options: [] } : q));
 
     return NextResponse.json({ items: pending, preScreenEnabled: true });
   } catch (err: any) {

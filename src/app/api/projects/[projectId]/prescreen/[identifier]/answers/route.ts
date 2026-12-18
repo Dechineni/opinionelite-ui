@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
 import { recalculateProjectQuotas } from "@/lib/quotas/recalculateProjectQuotas";
 import { isUsableExternalId } from "@/lib/identifiers";
+import { zipInList, zipSet } from "@/lib/zipcodes";
 
 /** A tiny type so we don't import Prisma at runtime */
 type PrismaClientLike = ReturnType<typeof getPrisma>;
@@ -546,6 +547,7 @@ export async function POST(
           controlType: true,
           textMinLength: true,
           textMaxLength: true,
+          textType: true,
           options: {
             orderBy: {
               sortOrder: "asc",
@@ -682,6 +684,17 @@ export async function POST(
         if (!rawValue) {
           pass = false;
           break;
+        }
+
+        // ZIP / postal code: the limits are lengths, not a number range;
+        // with a ZIP list on the question, a ZIP not in it is terminated
+        if (String(question.textType || "").toUpperCase() === "ZIPCODE") {
+          const zips = zipSet(Array.isArray(question.options) ? question.options : []);
+          if (zips.size > 0 && !zipInList(rawValue, zips)) {
+            pass = false;
+            break;
+          }
+          continue;
         }
 
         const min = question.textMinLength ?? 0;
