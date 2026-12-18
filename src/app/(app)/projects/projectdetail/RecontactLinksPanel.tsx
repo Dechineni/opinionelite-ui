@@ -125,6 +125,7 @@ export default function RecontactLinksPanel({ projectId }: { projectId: string }
         supplier sends their session ID as <code className="rounded bg-slate-100 px-1">id</code> and your respondent ID as{" "}
         <code className="rounded bg-slate-100 px-1">recid</code>; each respondent goes to their own link, and the supplier
         gets their session ID back on return. Respondent IDs not on the list go back to the supplier as closed.
+        The Single / Multi link setting above is not used for Recontact-1 projects.
       </p>
 
       <div className="grid gap-3 md:grid-cols-2">
