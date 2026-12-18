@@ -598,7 +598,10 @@ export async function GET(
   const closeBack = (reason: string) =>
     exitTo("CLOSE", haveRealId ? reason : null, projectIdReal, projectCodeReal || projectIdReal);
   const multiCountry = extraCountries.length > 0;
-  if (multiCountry || linkType === "MULTI") {
+  // Recontact-1 always uses its respondent list, never the unique-link pool,
+  // whatever the Single/Multi setting says (SR15709 had Multi link set)
+  const useLinkPool = linkType === "MULTI" && projectTypeReal !== RECONTACT_1;
+  if (multiCountry || useLinkPool) {
     let storedCountry: string | null = null;
     if (multiCountry && haveRealId && supplierId && externalId) {
       const e = await prisma.supplierEntry.findUnique({
@@ -621,7 +624,7 @@ export async function GET(
     // respondent's country is not one of the study's countries: back to the supplier as closed
     if (!decision.ok) return closeBack(decision.reason);
     template = decision.template;
-    if (linkType === "MULTI") {
+    if (useLinkPool) {
       const claimed = await claimSurveyLink(prisma, {
         projectId: projectIdReal,
         pid,
