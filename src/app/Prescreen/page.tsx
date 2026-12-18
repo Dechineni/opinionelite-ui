@@ -5,6 +5,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { matchChoice, matchChoices, readPiped } from "@/lib/piping";
 import { questionKey } from "@/lib/vendor-api/targeting";
+import { postalCodeError } from "@/lib/postal-code";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,8 @@ function PrescreenInner() {
   const supplierId = params.get("supplierId") || "";
   const nextUrl = params.get("next") || "";
   const recid = params.get("recid") || "";
+  // study country, when the link carries it: picks that country's postal-code format
+  const country = params.get("country") || "";
 
   const [loading, setLoading] = useState(true);
   const [questions, setQuestions] = useState<PrescreenQuestion[]>([]);
@@ -121,6 +124,7 @@ function PrescreenInner() {
         const max = q.textMaxLength ?? 0;
         if (min && v.length < min) return false;
         if (max && max > 0 && v.length > max) return false;
+        if (q.textType === "ZIPCODE" && postalCodeError(v, country)) return false;
         return true;
       }
 
@@ -141,6 +145,8 @@ function PrescreenInner() {
         const min = q.textMinLength ?? 0;
         const max = q.textMaxLength ?? 0;
         if (!s || (min && s.length < min) || (max && max > 0 && s.length > max)) {
+          miss.push(q.question);
+        } else if (q.textType === "ZIPCODE" && postalCodeError(s, country)) {
           miss.push(q.question);
         }
       } else if (q.controlType === "CHECKBOX") {
@@ -327,12 +333,20 @@ window.location.assign(launchUrl.toString());
             </div>
 
             {q.controlType === "TEXT" && (
-              <input
-                type="text"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                value={answers[q.id] ?? ""}
-                onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))}
-              />
+              <>
+                <input
+                  type="text"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  value={answers[q.id] ?? ""}
+                  onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))}
+                  {...(q.textType === "ZIPCODE"
+                    ? { autoComplete: "postal-code", maxLength: 10, placeholder: "ZIP / postal code" }
+                    : {})}
+                />
+                {q.textType === "ZIPCODE" && String(answers[q.id] ?? "").trim().length >= 3 && postalCodeError(String(answers[q.id]), country) ? (
+                  <div className="mt-1 text-xs text-red-600">{postalCodeError(String(answers[q.id]), country)}</div>
+                ) : null}
+              </>
             )}
 
             {q.controlType === "RADIO" && (

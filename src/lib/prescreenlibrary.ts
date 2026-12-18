@@ -2110,6 +2110,17 @@ export const LIBRARY_QUESTIONS: Record<LibraryProfileKey, LibraryQuestion[]> = {
       ],
     },
     {
+      key: "standard_zipcode_1",
+      title: "STANDARD_ZIPCODE",
+      question: "What is your ZIP code / postal code?",
+      controlType: "TEXT",
+      text: {
+        minLength: 3,
+        maxLength: 10,
+        textType: "ZIPCODE",
+      },
+    },
+    {
         key: "standard_hispanic_1",
         title: "STANDARD_HISPANIC",
         question:
