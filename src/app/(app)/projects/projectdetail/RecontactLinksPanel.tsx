@@ -8,7 +8,26 @@ import { parseRecontactRows, type ParsedRecontact } from "@/lib/recontact-links"
 import { readXlsxFirstSheet } from "@/lib/xlsx-lite";
 
 type Item = { recid: string; url: string; firstUsedAt: string | null; sessionId: string | null; result: string | null };
-type Data = { total: number; used: number; completed: number; items: Item[] };
+type Warnings = {
+  turnedAway: { reason: string; count: number }[];
+  suppliersMissingRecid: string[];
+  notBackAfter2h: number;
+};
+type Data = { total: number; used: number; completed: number; items: Item[]; warnings?: Warnings };
+
+const REASON_TEXT: Record<string, string> = {
+  NOT_IN_RECONTACT_LIST: "respondent ID not on your list",
+  NO_RECONTACT_ID: "no respondent ID (recid) in the supplier link",
+  RECONTACT_ALREADY_DONE: "already completed before",
+  NO_UNIQUE_LINK_LEFT: "unique-link pool empty",
+  COUNTRY_NOT_IN_STUDY: "country not in the study",
+  NO_COUNTRY: "country not detected",
+  NO_SURVEY_LINK: "no client link",
+  DUPLICATE_IP: "same IP already entered",
+  BLOCKED_IP: "blocked IP",
+  SECURITY_GROUP: "security group",
+  PRESCREEN_FAIL: "did not qualify on pre-screen",
+};
 
 const RESULT_LABEL: Record<string, string> = {
   COMPLETE: "Complete", TERMINATE: "Terminate", OVERQUOTA: "Over quota", QUALITYTERM: "Quality term", CLOSE: "Closed",
@@ -127,6 +146,32 @@ export default function RecontactLinksPanel({ projectId }: { projectId: string }
         gets their session ID back on return. Respondent IDs not on the list go back to the supplier as closed.
         The Single / Multi link setting above is not used for Recontact-1 projects.
       </p>
+
+      {data?.warnings &&
+        (data.warnings.turnedAway.length > 0 || data.warnings.suppliersMissingRecid.length > 0 || data.warnings.notBackAfter2h > 0) && (
+          <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <div className="mb-1 font-semibold">Check before sending more sample</div>
+            <ul className="list-disc space-y-0.5 pl-5">
+              {data.warnings.suppliersMissingRecid.length > 0 && (
+                <li>
+                  Supplier link without <code>recid=</code>: {data.warnings.suppliersMissingRecid.join(", ")}. Re-save the supplier on
+                  Supplier Mapping so its link carries the respondent ID.
+                </li>
+              )}
+              {data.warnings.turnedAway.map((t) => (
+                <li key={t.reason}>
+                  {t.count} respondent{t.count === 1 ? "" : "s"} turned away: {REASON_TEXT[t.reason] || t.reason}
+                </li>
+              ))}
+              {data.warnings.notBackAfter2h > 0 && (
+                <li>
+                  {data.warnings.notBackAfter2h} respondent{data.warnings.notBackAfter2h === 1 ? "" : "s"} sent to the client over 2 hours ago
+                  with no result back yet. If the client shows completes, check the client&apos;s return link.
+                </li>
+              )}
+            </ul>
+          </div>
+        )}
 
       <div className="grid gap-3 md:grid-cols-2">
         <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-slate-300 p-4 text-sm text-slate-600 hover:bg-slate-50">
