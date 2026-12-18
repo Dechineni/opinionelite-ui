@@ -6,6 +6,7 @@
 
 import { buildSupplierUrl } from "@/lib/supplier-url";
 import { insertOptions } from "@/lib/prescreen-options";
+import { RECONTACT_1 } from "./recontact-links";
 
 export type CloneParts = {
   /** client survey links, link type, the study's countries */
@@ -42,7 +43,8 @@ export async function cloneProjectSetup(
     await prisma.project.update({
       where: { id: to.id },
       data: {
-        surveyLinkType: from.surveyLinkType ?? "SINGLE",
+        // a Recontact-1 copy never takes the unique-link pool setting
+        surveyLinkType: to.projectType === RECONTACT_1 ? "SINGLE" : from.surveyLinkType ?? "SINGLE",
         surveyLiveUrl: from.surveyLiveUrl,
         surveyTestUrl: from.surveyTestUrl,
         countryLinkMode: from.countryLinkMode ?? "SHARED",

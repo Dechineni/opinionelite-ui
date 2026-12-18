@@ -11,6 +11,7 @@ type Props = { projectId: string };
 type CountryRow = { countryCode: string; primary?: boolean; liveUrl: string; testUrl: string };
 type PoolRow = { country: string | null; total: number; used: number; left: number };
 type State = {
+  projectType?: string | null;
   type: "single" | "multi";
   liveUrl: string;
   testUrl: string;
@@ -62,6 +63,7 @@ export default function SurveyLinkPanel({ projectId }: Props) {
   const [err, setErr] = useState<string | null>(null);
   const [data, setData] = useState<State>(EMPTY);
   const [form, setForm] = useState<State>(EMPTY);
+  const isRecontact1 = data.projectType === "Recontact-1";
   const [editMode, setEditMode] = useState(false);
   const [addCountry, setAddCountry] = useState("");
 
@@ -183,7 +185,14 @@ export default function SurveyLinkPanel({ projectId }: Props) {
           )
         }
       >
-        {/* Link type */}
+        {/* Link type (not for Recontact-1: each respondent has their own link) */}
+        {isRecontact1 ? (
+          <div className="mb-5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800">
+            Recontact-1 project: each respondent goes to their own client link from <b>Respondent links</b> below.
+            The live link here is optional and not used for respondents.
+          </div>
+        ) : (
+          <>
         <div className="mb-5 grid gap-2 sm:grid-cols-2">
           {(
             [
@@ -205,6 +214,8 @@ export default function SurveyLinkPanel({ projectId }: Props) {
             </label>
           ))}
         </div>
+          </>
+        )}
 
         {/* Countries */}
         <div className="mb-5">
@@ -289,7 +300,7 @@ export default function SurveyLinkPanel({ projectId }: Props) {
               <>
                 {form.type === "single" ? (
                   <div>
-                    <Label>Live*</Label>
+                    <Label>{isRecontact1 ? "Live (not used)" : "Live*"}</Label>
                     <Input placeholder="https://…" inputMode="url" value={form.liveUrl} onChange={(e) => setForm((s) => ({ ...s, liveUrl: e.target.value }))} />
                     <div className="mt-1 text-xs text-slate-500">Link eg. https://opinion-elite.com/entry?rid=[identifier]</div>
                   </div>
@@ -308,7 +319,7 @@ export default function SurveyLinkPanel({ projectId }: Props) {
                   <div className="grid gap-3 sm:grid-cols-2">
                     {form.type === "single" ? (
                       <div>
-                        <Label>Live*</Label>
+                        <Label>{isRecontact1 ? "Live (not used)" : "Live*"}</Label>
                         <Input placeholder="https://…" value={c.liveUrl} onChange={(e) => setCountry(c.countryCode, { liveUrl: e.target.value })} />
                       </div>
                     ) : null}
@@ -330,7 +341,7 @@ export default function SurveyLinkPanel({ projectId }: Props) {
           <div>
             {!viewPerCountry ? (
               <>
-                {view.type === "single" ? <Row label="Live*" url={view.liveUrl} onCopy={() => copy(view.liveUrl)} /> : null}
+                {view.type === "single" ? <Row label={isRecontact1 ? "Live (not used)" : "Live*"} url={view.liveUrl} onCopy={() => copy(view.liveUrl)} /> : null}
                 <Row label="Test" url={view.testUrl} onCopy={() => copy(view.testUrl)} />
               </>
             ) : (
@@ -339,7 +350,7 @@ export default function SurveyLinkPanel({ projectId }: Props) {
                   <div className="text-sm font-semibold text-slate-800">
                     {countryName(c.countryCode)} <span className="font-mono text-xs text-slate-500">{c.countryCode}</span>
                   </div>
-                  {view.type === "single" ? <Row label="Live*" url={c.liveUrl || view.liveUrl} onCopy={() => copy(c.liveUrl || view.liveUrl)} /> : null}
+                  {view.type === "single" ? <Row label={isRecontact1 ? "Live (not used)" : "Live*"} url={c.liveUrl || view.liveUrl} onCopy={() => copy(c.liveUrl || view.liveUrl)} /> : null}
                   <Row label="Test" url={c.testUrl} onCopy={() => copy(c.testUrl)} />
                 </div>
               ))

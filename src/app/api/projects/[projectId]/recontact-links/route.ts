@@ -59,8 +59,27 @@ export async function GET(req: Request, ctx: { params: Promise<{ projectId: stri
     ORDER BY l."createdAt", l.recid
     LIMIT 200`;
 
+  // early warnings: people turned away, suppliers without recid, people who never came back
+  const turnedAway = await prisma.$queryRaw<Array<{ reason: string; n: bigint }>>`
+    SELECT "finalSource" AS reason, count(*) AS n FROM "SupplierEntry"
+    WHERE "projectId" = ${p.id} AND "finalSource" IS NOT NULL AND "finalSource" <> 'SURVEY_CALLBACK'
+      AND "finalOutcome" IN ('SURVEY_CLOSE', 'TERMINATE')
+    GROUP BY 1 ORDER BY 2 DESC`;
+  const missingRecid = await prisma.$queryRaw<Array<{ code: string }>>`
+    SELECT s.code FROM "ProjectSupplierMap" m JOIN "Supplier" s ON s.id = m."supplierId"
+    WHERE m."projectId" = ${p.id} AND coalesce(m."supplierUrl", '') NOT ILIKE '%recid=%'
+    ORDER BY s.code`;
+  const [notBack] = await prisma.$queryRaw<Array<{ n: bigint }>>`
+    SELECT count(*) AS n FROM "SurveyRedirect"
+    WHERE "projectId" = ${p.id} AND result IS NULL AND "createdAt" < now() - interval '2 hours'`;
+
   return NextResponse.json({
     projectType: p.projectType,
+    warnings: {
+      turnedAway: turnedAway.map((t) => ({ reason: t.reason, count: Number(t.n) })),
+      suppliersMissingRecid: missingRecid.map((m) => m.code),
+      notBackAfter2h: Number(notBack?.n ?? 0),
+    },
     isRecontact1: p.projectType === RECONTACT_1,
     total: Number(counts?.total ?? 0),
     used: Number(counts?.used ?? 0),

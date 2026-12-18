@@ -9,6 +9,7 @@ import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
 import { authenticatedUser, isSameOriginRequest } from "@/lib/auth/request";
 import { normCountry, studyCountries } from "@/lib/survey-routing";
+import { RECONTACT_1 } from "@/lib/recontact-links";
 
 /* ------------------------- small helpers ------------------------- */
 function normType(v: unknown): "SINGLE" | "MULTI" {
@@ -48,6 +49,7 @@ async function loadState(projId: string) {
   const p = await prisma.project.findUnique({
     where: { id: projId },
     select: {
+      projectType: true,
       surveyLinkType: true,
       surveyLiveUrl: true,
       surveyTestUrl: true,
@@ -73,8 +75,11 @@ async function loadState(projId: string) {
     const code = normCountry(c.countryCode);
     if (code) byCode.set(code, { surveyLiveUrl: c.surveyLiveUrl, surveyTestUrl: c.surveyTestUrl });
   }
+  const isRecontact1 = p.projectType === RECONTACT_1;
   return {
-    type: (p.surveyLinkType || "SINGLE").toLowerCase(),
+    projectType: p.projectType,
+    // Recontact-1 uses each respondent's own link: no Single/Multi choice
+    type: isRecontact1 ? "single" : (p.surveyLinkType || "SINGLE").toLowerCase(),
     liveUrl: p.surveyLiveUrl || "",
     testUrl: p.surveyTestUrl || "",
     primaryCountry: normCountry(p.countryCode),
@@ -119,13 +124,17 @@ export async function PUT(req: Request, ctx: { params: Promise<{ projectId: stri
   if (!projId) return bad("Not found", 404);
 
   const body = await req.json().catch(() => ({} as any));
-  const type = normType(body?.type);
+  let type = normType(body?.type);
   const liveUrl = typeof body?.liveUrl === "string" ? body.liveUrl.trim() : "";
   const testUrl = typeof body?.testUrl === "string" ? body.testUrl.trim() : "";
   const mode = normMode(body?.countryLinkMode);
 
-  const current = await prisma.project.findUnique({ where: { id: projId }, select: { countryCode: true } });
+  const current = await prisma.project.findUnique({ where: { id: projId }, select: { countryCode: true, projectType: true } });
   if (!current) return bad("Not found", 404);
+  // Recontact-1: respondents get their own links from the respondent list, so the
+  // link type is always SINGLE and a project-level live link is optional
+  const isRecontact1 = current.projectType === RECONTACT_1;
+  if (isRecontact1) type = "SINGLE";
   const primary = normCountry(current.countryCode);
 
   // the study's countries (the project's own country is always one of them)
@@ -151,7 +160,7 @@ export async function PUT(req: Request, ctx: { params: Promise<{ projectId: stri
   for (const u of [liveUrl, testUrl, ...wanted.flatMap((w) => [w.liveUrl, w.testUrl])]) {
     if (u && !isHttpUrl(u)) return bad(`Not a valid link: ${u.slice(0, 80)}`);
   }
-  if (type === "SINGLE") {
+  if (type === "SINGLE" && !isRecontact1) {
     if (perCountry) {
       const missing = wanted.filter((w) => !w.liveUrl && !liveUrl).map((w) => w.countryCode);
       if (missing.length) return bad(`Live link required for: ${missing.join(", ")}`);
