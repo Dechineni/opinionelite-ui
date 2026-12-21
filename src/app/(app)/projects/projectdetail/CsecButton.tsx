@@ -83,7 +83,9 @@ export default function CsecButton({ projectId }: { projectId: string }) {
       setSavedTerminate(t);
       setMsg({
         ok: true,
-        text: t.length ? "Saved. Respondents in the ticked classes are terminated at the pre-screener." : "Saved. No class is terminated.",
+        text: t.length
+          ? "Saved. Respondents in the unticked classes are terminated at the pre-screener."
+          : "Saved. All classes are allowed.",
       });
     } catch (e: any) {
       setMsg({ ok: false, text: e?.message || "Could not save." });
@@ -127,9 +129,9 @@ export default function CsecButton({ projectId }: { projectId: string }) {
             <div className="space-y-4 overflow-auto p-5 text-sm text-slate-700">
               <p>
                 Adds the SEC classification questions for this study&apos;s country to the pre-screener. From each respondent&apos;s
-                answers the tool works out their class and adds it to the client link as <b>CSEC=&lt;code&gt;</b>. Tick
-                <b> Terminate</b> for any class you don&apos;t want in this study: those respondents are terminated at the
-                pre-screener. Everyone else continues with their CSEC code.
+                answers the tool works out their class and adds it to the client link as <b>CSEC=&lt;code&gt;</b>. Ticked
+                classes are <b>allowed</b>; untick a class you don&apos;t want in this study and its respondents are terminated at
+                the pre-screener. Allowed respondents continue with their CSEC code.
               </p>
 
               {supported.map((c) => (
@@ -147,22 +149,25 @@ export default function CsecButton({ projectId }: { projectId: string }) {
                       <tr className="text-left text-slate-500">
                         <th className="py-1 font-medium">Class</th>
                         <th className="py-1 font-medium">Sent as</th>
-                        <th className="py-1 text-center font-medium">Terminate</th>
+                        <th className="py-1 text-center font-medium">Allow</th>
                       </tr>
                     </thead>
                     <tbody>
                       {c.classes.map((k) => {
                         const key = `${c.country}:${k.code}`;
-                        const on = terminate.includes(key);
+                        const blocked = terminate.includes(key);
                         return (
-                          <tr key={k.code} className={`border-t border-slate-100 ${on ? "bg-rose-50" : ""}`}>
-                            <td className="py-1 text-slate-800">{k.label}</td>
+                          <tr key={k.code} className={`border-t border-slate-100 ${blocked ? "bg-rose-50 text-rose-800" : ""}`}>
+                            <td className="py-1">
+                              {k.label}
+                              {blocked && <span className="ml-2 text-[11px] font-medium text-rose-700">terminated</span>}
+                            </td>
                             <td className="py-1 font-mono text-slate-600">CSEC={k.code}</td>
                             <td className="py-1 text-center">
                               <input
                                 type="checkbox"
-                                aria-label={`Terminate ${k.label}`}
-                                checked={on}
+                                aria-label={`Allow ${k.label}`}
+                                checked={!blocked}
                                 onChange={() => toggleTerminate(key)}
                                 disabled={busy}
                               />
@@ -172,6 +177,11 @@ export default function CsecButton({ projectId }: { projectId: string }) {
                       })}
                     </tbody>
                   </table>
+                  {c.classes.every((k) => terminate.includes(`${c.country}:${k.code}`)) && (
+                    <div className="mt-2 rounded bg-rose-50 px-2 py-1 text-xs text-rose-700">
+                      Every class is unticked: all respondents from {c.name} will be terminated.
+                    </div>
+                  )}
                 </div>
               ))}
 
@@ -201,7 +211,7 @@ export default function CsecButton({ projectId }: { projectId: string }) {
                 disabled={busy || !terminateChanged}
                 className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
               >
-                Save terminations
+                Save
               </button>
               <button
                 onClick={() => act("POST")}
