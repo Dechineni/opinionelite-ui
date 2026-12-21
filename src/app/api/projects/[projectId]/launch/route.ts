@@ -112,6 +112,9 @@ export async function GET(
   if (recid) qs.set("recid", recid);
   if (birthDateFromQuery) qs.set("birthDate", birthDateFromQuery);
   if (genderFromQuery) qs.set("gender", genderFromQuery);
+  // the respondent's country on the entry link (multi-country routing, CSEC)
+  const countryFromQuery = (url.searchParams.get("country") || "").trim();
+  if (countryFromQuery) qs.set("country", countryFromQuery);
 
   if (fromPrescreen) qs.set("fromPrescreen", "1");
   if (fromSentry) qs.set("fromSentry", "1");
@@ -134,6 +137,9 @@ export async function GET(
 
     if (supplierId) prescreenUrl.searchParams.set("supplierId", supplierId);
     if (externalId) prescreenUrl.searchParams.set("id", externalId);
+
+    // the respondent's country on the entry link (multi-country studies, CSEC questions)
+    if (countryFromQuery) prescreenUrl.searchParams.set("country", countryFromQuery);
 
     // PASS RECID THROUGH PRESCREEN REDIRECT
     if (recid) {

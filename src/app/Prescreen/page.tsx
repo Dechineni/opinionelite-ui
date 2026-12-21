@@ -69,6 +69,8 @@ function PrescreenInner() {
       try {
         const qs = new URLSearchParams();
         if (supplierId) qs.set("supplierId", supplierId);
+        // the study country on the link picks the country's questions (e.g. CSEC)
+        if (country) qs.set("country", country);
         const url = `/api/projects/${encodeURIComponent(
           projectId
         )}/prescreen/${encodeURIComponent(rid)}/pending${qs.toString() ? `?${qs.toString()}` : ""}`;
@@ -187,6 +189,9 @@ if (nextUrl && nextUrl.startsWith("/api/projects/") && !nextUrl.includes("://"))
 
   // IF RECID
   if(recid) u.searchParams.set("recid", recid);
+
+  // the respondent's country from the entry link
+  if (country) u.searchParams.set("country", country);
 
   // IMPORTANT FLOW FLAGS (must match launch logic)
   u.searchParams.set("stage", "prescreen");
