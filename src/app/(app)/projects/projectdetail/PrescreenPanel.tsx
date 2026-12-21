@@ -3,6 +3,7 @@
 import React, { useMemo, useState, useEffect } from "react";
 import { readXlsxFirstSheet } from "@/lib/xlsx-lite";
 import { parseZipList } from "@/lib/zipcodes";
+import { csecGridFor } from "@/lib/csec";
 
 /* ----------------------------- tiny UI helpers ----------------------------- */
 const Label = ({
@@ -1736,6 +1737,8 @@ export default function PrescreenPanel({
                             ? q.textType === "ZIPCODE"
                               ? "Text (ZIP)"
                               : "Text"
+                            : csecGridFor(q.title)
+                            ? "Grid"
                             : q.controlType[0] + q.controlType.slice(1).toLowerCase()}
                           {q.controlType === "TEXT" && q.textType === "ZIPCODE" && (
                             <button

@@ -22,7 +22,16 @@ type PrescreenQuestion = {
   textMaxLength?: number | null;
   textType?: TextType | null;
   options?: PrescreenOption[];
+  /** grid question (e.g. CSEC possessions): options are rows, answer is one "row=column" per row */
+  grid?: { columns: { value: string; label: string }[] };
 };
+
+/** every row of a grid question answered? */
+function gridComplete(q: PrescreenQuestion, v: unknown): boolean {
+  if (!Array.isArray(v)) return false;
+  const rows = new Set((v as string[]).map((x) => String(x).split("=")[0]));
+  return (q.options || []).every((o) => rows.has(o.value));
+}
 
 function PrescreenInner() {
   const params = useSearchParams();
@@ -80,7 +89,7 @@ function PrescreenInner() {
           if (given.size > 0) {
             for (const q of items) {
               const raw = given.get(questionKey(q.title)) ?? given.get(questionKey(q.question));
-              if (!raw) continue;
+              if (!raw || q.grid) continue;
               const opts = (q.options || []).map((o) => ({ code: o.value || o.label, label: o.label }));
               if (q.controlType === "TEXT") {
                 // same length rule the page applies to typed answers
@@ -129,6 +138,8 @@ function PrescreenInner() {
         return true;
       }
 
+      if (q.grid) return gridComplete(q, v);
+
       if (q.controlType === "CHECKBOX") {
         return Array.isArray(v) && v.length > 0;
       }
@@ -150,6 +161,8 @@ function PrescreenInner() {
         } else if (q.textType === "ZIPCODE" && postalCodeError(s, country)) {
           miss.push(q.question);
         }
+      } else if (q.grid) {
+        if (!gridComplete(q, v)) miss.push(q.question);
       } else if (q.controlType === "CHECKBOX") {
         if (!Array.isArray(v) || v.length === 0) miss.push(q.question);
       } else {
@@ -382,7 +395,54 @@ window.location.assign(launchUrl.toString());
               </select>
             )}
 
-            {q.controlType === "CHECKBOX" && (
+            {q.grid && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr>
+                      <th />
+                      {q.grid.columns.map((c) => (
+                        <th key={c.value} className="px-2 py-1 text-center text-xs font-medium text-slate-600">
+                          {c.label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(q.options || []).map((o, ri) => {
+                      const arr: string[] = Array.isArray(answers[q.id]) ? answers[q.id] : [];
+                      const cur = arr.find((x) => x.split("=")[0] === o.value)?.split("=")[1];
+                      return (
+                        <tr key={o.id} className={ri % 2 ? "bg-white" : "bg-slate-50"}>
+                          <td className="px-2 py-2 text-slate-800">{o.label}</td>
+                          {q.grid!.columns.map((c) => (
+                            <td key={c.value} className="px-2 py-2 text-center">
+                              <input
+                                type="radio"
+                                aria-label={`${o.label}: ${c.label}`}
+                                name={`${q.id}_${o.value}`}
+                                checked={cur === c.value}
+                                onChange={() =>
+                                  setAnswers((a) => {
+                                    const prev = Array.isArray(a[q.id]) ? (a[q.id] as string[]) : [];
+                                    return {
+                                      ...a,
+                                      [q.id]: [...prev.filter((x) => x.split("=")[0] !== o.value), `${o.value}=${c.value}`],
+                                    };
+                                  })
+                                }
+                              />
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {q.controlType === "CHECKBOX" && !q.grid && (
               <div className="space-y-2">
                 {(q.options || []).map((o) => {
                   const arr: string[] = Array.isArray(answers[q.id]) ? answers[q.id] : [];

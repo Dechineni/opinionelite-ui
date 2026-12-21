@@ -48,9 +48,8 @@ describe("CSEC", () => {
     // 6 + 2 + 4 + 3 = 15 -> C
     expect(computeCsec("ID", { CB6: ["2"], CB7: ["3"], CB8: ["3"], CB9: ["5"] })).toBe("3");
     // Brazil: maid 1 (3) + PC 2 (6) + bathrooms 2 (7) + car 1 (3) + fridge 1 (2) + washer 1 (2) + univ (8) = 31 -> B2
-    const br: Record<string, string[]> = {};
-    for (const q of CSEC_COUNTRIES.BR.questions) br[q.key] = ["1"];
-    Object.assign(br, { MAID: ["2"], PC: ["3"], BATH: ["3"], CAR: ["2"], FRIDGE: ["2"], WASH: ["2"], EDU: ["5"] });
+    const cnt: Record<string, number> = { "1": 1, "2": 2, "8": 2, "9": 1, "11": 1, "12": 1 };
+    const br = { POSS: Array.from({ length: 12 }, (_, i) => `${i + 1}=${cnt[String(i + 1)] ?? 0}`), EDU: ["5"] };
     expect(computeCsec("BR", br)).toBe("3");
     // Turkey: university graduate + manager 20+ = A; retired not working -> B
     expect(computeCsec("TR", { EDU: ["8"], RET: ["1"], OCC: ["13"] })).toBe("1");
@@ -64,6 +63,9 @@ describe("CSEC", () => {
     expect(computeCsec("SV", { ...sv, CC10: ["4", "5"] })).toBe("3");
     // + private school, computer, internet = 13 -> C/C-
     expect(computeCsec("SV", { ...sv, CC10: ["1", "2", "3", "4", "5"] })).toBe("2");
+    // Brazil: a grid row left blank -> no class; all top answers -> A
+    expect(computeCsec("BR", { POSS: ["1=1"], EDU: ["5"] }) === null).toBe(true);
+    expect(computeCsec("BR", { POSS: Array.from({ length: 12 }, (_, i) => `${i + 1}=4`), EDU: ["5"] })).toBe("1");
     // unanswered -> null
     expect(computeCsec("SV", sv) === null).toBe(true);
   });
@@ -74,6 +76,10 @@ describe("CSEC", () => {
       for (const pick of ["first", "last"] as const) {
         const a: Record<string, string[]> = {};
         for (const q of c.questions) {
+          if (q.type === "GRID") {
+            a[q.key] = q.options.map((o) => `${o.value}=${pick === "first" ? "0" : "4"}`);
+            continue;
+          }
           const opts = c.code === "PH" ? q.options.filter((o) => !["9", "8"].includes(o.value) || q.key === "CDQ5" && o.value === "8") : c.code === "SA" || c.code === "EG" || c.code === "MY" ? q.options.slice(0, -1) : q.options;
           a[q.key] = [pick === "first" ? opts[0].value : opts[opts.length - 1].value];
         }

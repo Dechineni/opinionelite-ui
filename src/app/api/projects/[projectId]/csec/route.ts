@@ -48,15 +48,16 @@ async function csecQuestions(prisma: any, projectId: string): Promise<{ id: stri
 }
 
 function status(countries: string[], existing: { title: string }[]) {
-  const added = new Set(existing.map((q) => parseCsecTitle(q.title)?.cc).filter(Boolean) as string[]);
+  const titles = new Set(existing.map((q) => q.title));
   return countries.map((cc) => {
     const c = CSEC_COUNTRIES[cc];
+    const added = !!c && c.questions.every((q) => titles.has(csecTitle(cc, q.key)));
     return {
       country: cc,
       name: c?.name || cc,
       supported: !!c,
       reason: c ? null : CSEC_NOT_SUPPORTED[cc] || "No CSEC classification in the sheet for this country",
-      added: added.has(cc),
+      added,
       questions: c ? c.questions.length : 0,
       classes: c ? c.classes : [],
     };
@@ -86,7 +87,14 @@ export async function POST(_req: Request, ctx: Ctx) {
     );
   }
 
-  const existing = await csecQuestions(prisma, project.id);
+  let existing = await csecQuestions(prisma, project.id);
+  // older versions of a country's questions (e.g. Brazil's possessions one per item) are replaced
+  const stale = existing.filter((q) => !parseCsecTitle(q.title)).map((q) => q.id);
+  if (stale.length) {
+    await prisma.$executeRaw`DELETE FROM "PrescreenOption" WHERE "questionId" = ANY(${stale}::text[])`;
+    await prisma.$executeRaw`DELETE FROM "PrescreenQuestion" WHERE "id" = ANY(${stale}::text[])`;
+    existing = existing.filter((q) => !stale.includes(q.id));
+  }
   const have = new Set(existing.map((q) => q.title));
   const agg = await prisma.prescreenQuestion.aggregate({ where: { projectId: project.id }, _max: { sortOrder: true } });
   let sort = (agg._max.sortOrder ?? 0) + 1;
@@ -103,7 +111,8 @@ export async function POST(_req: Request, ctx: Ctx) {
           projectId: project.id,
           title,
           question: (local && q.local) || q.en,
-          controlType: q.type,
+          // a grid is stored as a multi-answer question: one "row=column" answer per row
+          controlType: q.type === "GRID" ? "CHECKBOX" : q.type,
           sortOrder: sort++,
         },
         select: { id: true },
@@ -128,7 +137,7 @@ export async function POST(_req: Request, ctx: Ctx) {
   await prisma.$executeRaw`UPDATE "Project" SET "preScreen" = true, "updatedAt" = now() WHERE "id" = ${project.id}`;
 
   const after = await csecQuestions(prisma, project.id);
-  return NextResponse.json({ ok: true, added, enabled: true, countries: status(countries, after) }, { headers: H });
+  return NextResponse.json({ ok: true, added, replaced: stale.length, enabled: true, countries: status(countries, after) }, { headers: H });
 }
 
 export async function DELETE(_req: Request, ctx: Ctx) {

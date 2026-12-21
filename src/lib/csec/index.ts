@@ -9,11 +9,20 @@ import { SHEET_QUESTIONS } from "./sheet-questions";
 export type CsecOption = { value: string; en: string; local?: string; points?: number };
 export type CsecQuestion = {
   key: string;
-  type: "RADIO" | "CHECKBOX";
+  /** GRID: options are the rows, grid.columns the answer for each row; stored as a CHECKBOX
+   *  question whose answer is one "row=column" value per row */
+  type: "RADIO" | "CHECKBOX" | "GRID";
   en: string;
   local?: string;
   options: CsecOption[];
+  grid?: { columns: { value: string; en: string; local?: string }[]; points?: Record<string, number[]> };
 };
+
+/** "1=3" -> { row: "1", col: "3" } */
+export function parseGridValue(v: string): { row: string; col: string } | null {
+  const m = /^([^=]+)=(.+)$/.exec(String(v || ""));
+  return m ? { row: m[1], col: m[2] } : null;
+}
 export type CsecClass = { code: string; label: string };
 /** question key -> selected option values */
 export type CsecAnswers = Record<string, string[]>;
@@ -44,6 +53,22 @@ function points(q: CsecQuestion, a: CsecAnswers, override?: Record<string, numbe
   const picked = a[q.key];
   if (!Array.isArray(picked) || picked.length === 0) return null;
   let sum = 0;
+  if (q.type === "GRID") {
+    // every row needs an answer; points per row from grid.points[row][column index]
+    const byRow = new Map<string, string>();
+    for (const v of picked) {
+      const g = parseGridValue(v);
+      if (g) byRow.set(g.row, g.col);
+    }
+    for (const o of q.options) {
+      const col = byRow.get(o.value);
+      if (col == null) return null;
+      const ci = (q.grid?.columns || []).findIndex((c) => c.value === col);
+      if (ci < 0) return null;
+      sum += q.grid?.points?.[o.value]?.[ci] ?? 0;
+    }
+    return sum;
+  }
   for (const v of picked) {
     const o = q.options.find((x) => x.value === String(v));
     if (!o) continue;
@@ -93,29 +118,37 @@ export const IN_SEC_GRID = IN_GRID;
 
 /* ------------------------------ Brazil (ABEP) ------------------------------ */
 const BR_ITEMS: { key: string; en: string; pt: string; pts: number[] }[] = [
-  { key: "MAID", en: "monthly-paid domestic workers (working at least 5 days a week)", pt: "empregados domésticos mensalistas (que trabalham pelo menos 5 dias por semana)", pts: [0, 3, 7, 10, 13] },
-  { key: "PC", en: "personal computers (desktop or laptop)", pt: "microcomputadores (de mesa ou notebook)", pts: [0, 3, 6, 8, 11] },
-  { key: "DISHW", en: "dishwashers", pt: "máquinas de lavar louça", pts: [0, 3, 6, 6, 6] },
-  { key: "DVD", en: "DVD players", pt: "aparelhos de DVD", pts: [0, 1, 3, 4, 6] },
-  { key: "MICRO", en: "microwave ovens", pt: "fornos de micro-ondas", pts: [0, 2, 4, 4, 4] },
-  { key: "MOTO", en: "motorcycles", pt: "motocicletas", pts: [0, 1, 3, 3, 3] },
-  { key: "DRYER", en: "clothes dryers", pt: "secadoras de roupa", pts: [0, 2, 2, 2, 2] },
-  { key: "BATH", en: "bathrooms", pt: "banheiros", pts: [0, 3, 7, 10, 14] },
-  { key: "CAR", en: "cars (for private use)", pt: "automóveis (de uso particular)", pts: [0, 3, 5, 8, 11] },
-  { key: "FREEZ", en: "freezers (separate or part of a two-door fridge)", pt: "freezers (independentes ou parte da geladeira duplex)", pts: [0, 2, 4, 6, 6] },
-  { key: "WASH", en: "washing machines", pt: "máquinas de lavar roupa", pts: [0, 2, 3, 5, 5] },
-  { key: "FRIDGE", en: "refrigerators", pt: "geladeiras", pts: [0, 2, 3, 5, 5] },
+  { key: "MAID", en: "Maids (monthly paid, working at least 5 days a week)", pt: "Empregados domésticos mensalistas", pts: [0, 3, 7, 10, 13] },
+  { key: "PC", en: "Personal computer (desktop or laptop)", pt: "Microcomputador (de mesa ou notebook)", pts: [0, 3, 6, 8, 11] },
+  { key: "DISHW", en: "Dishwasher", pt: "Máquina de lavar louça", pts: [0, 3, 6, 6, 6] },
+  { key: "DVD", en: "DVD player", pt: "Aparelho de DVD", pts: [0, 1, 3, 4, 6] },
+  { key: "MICRO", en: "Microwave oven", pt: "Micro-ondas", pts: [0, 2, 4, 4, 4] },
+  { key: "MOTO", en: "Motorcycle", pt: "Motocicleta", pts: [0, 1, 3, 3, 3] },
+  { key: "DRYER", en: "Clothes dryer", pt: "Secadora de roupa", pts: [0, 2, 2, 2, 2] },
+  { key: "BATH", en: "Bathroom", pt: "Banheiro", pts: [0, 3, 7, 10, 14] },
+  { key: "CAR", en: "Car", pt: "Automóvel", pts: [0, 3, 5, 8, 11] },
+  { key: "FREEZ", en: "Freezer", pt: "Freezer", pts: [0, 2, 4, 6, 6] },
+  { key: "WASH", en: "Washing machine", pt: "Máquina de lavar roupa", pts: [0, 2, 3, 5, 5] },
+  { key: "FRIDGE", en: "Refrigerator (simple / with freezer)", pt: "Geladeira (simples / duplex)", pts: [0, 2, 3, 5, 5] },
 ];
-const COUNT_LABELS = ["0", "1", "2", "3", "4 or more"];
-const COUNT_LABELS_PT = ["0", "1", "2", "3", "4 ou mais"];
 const BR_QUESTIONS: CsecQuestion[] = [
-  ...BR_ITEMS.map((it) => ({
-    key: it.key,
-    type: "RADIO" as const,
-    en: `How many ${it.en} are there in your home?`,
-    local: `Quantos(as) ${it.pt} há no seu domicílio?`,
-    options: it.pts.map((p, i) => ({ value: String(i + 1), en: COUNT_LABELS[i], local: COUNT_LABELS_PT[i], points: p })),
-  })),
+  {
+    key: "POSS",
+    type: "GRID",
+    en: "How many of each of the following are there in your home?",
+    local: "Quantos de cada um dos itens abaixo há no seu domicílio?",
+    options: BR_ITEMS.map((it, i) => ({ value: String(i + 1), en: it.en, local: it.pt })),
+    grid: {
+      columns: [
+        { value: "0", en: "0" },
+        { value: "1", en: "1" },
+        { value: "2", en: "2" },
+        { value: "3", en: "3" },
+        { value: "4", en: "4 or more", local: "4 ou mais" },
+      ],
+      points: Object.fromEntries(BR_ITEMS.map((it, i) => [String(i + 1), it.pts])),
+    },
+  },
   {
     key: "EDU",
     type: "RADIO",
@@ -427,6 +460,17 @@ export function normCsecCountry(cc: string | null | undefined): string | null {
   const c = String(cc || "").trim().toUpperCase();
   const n = c === "UK" ? "GB" : c;
   return /^[A-Z]{2}$/.test(n) ? n : null;
+}
+
+/** The grid (rows/columns) of a stored CSEC question, if it is a grid. */
+export function csecGridFor(title: string, storedQuestion?: string | null): { columns: { value: string; label: string }[] } | null {
+  const p = parseCsecTitle(title);
+  if (!p) return null;
+  const q = CSEC_COUNTRIES[p.cc].questions.find((x) => x.key === p.key);
+  if (!q || q.type !== "GRID" || !q.grid) return null;
+  // same language as the question text that was put on the project
+  const local = !!q.local && String(storedQuestion || "").trim() === q.local.trim();
+  return { columns: q.grid.columns.map((c) => ({ value: c.value, label: (local && c.local) || c.en })) };
 }
 
 /** Use the local-language text for this project's language? */

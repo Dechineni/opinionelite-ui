@@ -4,7 +4,7 @@ export const preferredRegion = "auto";
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
 import { isApiVendor } from "@/lib/vendor-api/redirects";
-import { normCsecCountry, parseCsecTitle } from "@/lib/csec";
+import { csecGridFor, normCsecCountry, parseCsecTitle } from "@/lib/csec";
 import { respondentCountry } from "@/lib/survey-routing";
 
 /**
@@ -154,7 +154,12 @@ export async function GET(
     // a text question's options (e.g. a ZIP code list) are for checking on the server, not for the page
     const pending = questions
       .filter((q) => !answeredSet.has(q.id) && csecShown(q.title))
-      .map((q) => (q.controlType === "TEXT" ? { ...q, options: [] } : q));
+      .map((q) => (q.controlType === "TEXT" ? { ...q, options: [] } : q))
+      // CSEC grids (e.g. Brazil possessions): the page draws rows x columns
+      .map((q) => {
+        const grid = csecGridFor(q.title, q.question);
+        return grid ? { ...q, grid } : q;
+      });
 
     return NextResponse.json({ items: pending, preScreenEnabled: true });
   } catch (err: any) {

@@ -51,7 +51,7 @@ export default function CsecButton({ projectId }: { projectId: string }) {
         ok: true,
         text:
           method === "POST"
-            ? `CSEC is on. ${j.added ? `${j.added} question(s) added to the pre-screener` : "The questions were already there"}; Prescreen is switched on. Respondents' class is added to the client link as CSEC=<code>.`
+            ? `CSEC is on. ${j.added ? `${j.added} question(s) added to the pre-screener` : "The questions were already there"}${j.replaced ? ` (${j.replaced} older question(s) replaced)` : ""}; Prescreen is switched on. Respondents' class is added to the client link as CSEC=<code>.`
             : `CSEC removed (${j.removed} question(s)).`,
       });
     } catch (e: any) {
