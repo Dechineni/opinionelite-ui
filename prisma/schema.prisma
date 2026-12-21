@@ -109,6 +109,8 @@ model Project {
   endDate               DateTime
   quotasEnabled         Boolean                 @default(false)
   preScreen             Boolean                 @default(false)
+  /// CSEC classes that terminate at the pre-screener, as "<country>:<code>" (e.g. "IN:8")
+  csecTerminate         String[]                @default([])
   exclude               Boolean                 @default(false)
   geoLocation           Boolean                 @default(false)
   dynamicThanksUrl      Boolean                 @default(false)

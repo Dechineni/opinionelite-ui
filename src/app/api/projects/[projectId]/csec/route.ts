@@ -2,6 +2,7 @@
 // CSEC button on the project detail page.
 //   GET    -> which of the study's countries have CSEC and whether its questions are on the pre-screener
 //   POST   -> adds the CSEC questions of each study country to the pre-screener (and turns Prescreen on)
+//   PUT    { terminate: ["IN:7", "IN:8"] } -> CSEC classes that terminate at the pre-screener
 //   DELETE -> removes all CSEC questions
 // The respondent's answers become CSEC=<code> on the client link (see survey-live).
 export const runtime = "edge";
@@ -27,7 +28,13 @@ async function load(projectId: string) {
   const prisma = getPrisma();
   const project = await prisma.project.findFirst({
     where: { OR: [{ id: projectId }, { code: projectId }] },
-    select: { id: true, countryCode: true, languageCode: true, countries: { select: { countryCode: true } } },
+    select: {
+      id: true,
+      countryCode: true,
+      languageCode: true,
+      csecTerminate: true,
+      countries: { select: { countryCode: true } },
+    },
   });
   return { prisma, project };
 }
@@ -70,7 +77,23 @@ export async function GET(_req: Request, ctx: Ctx) {
   if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404, headers: H });
   const existing = await csecQuestions(prisma, project.id);
   const countries = status(studyCountries(project), existing);
-  return NextResponse.json({ enabled: existing.length > 0, countries }, { headers: H });
+  return NextResponse.json({ enabled: existing.length > 0, countries, terminate: project.csecTerminate }, { headers: H });
+}
+
+export async function PUT(req: Request, ctx: Ctx) {
+  const { projectId } = await ctx.params;
+  const { prisma, project } = await load(projectId);
+  if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404, headers: H });
+  const b: any = await req.json().catch(() => ({}));
+  const list = Array.isArray(b?.terminate) ? (b.terminate as unknown[]).map((x) => String(x).trim().toUpperCase()) : null;
+  if (!list) return NextResponse.json({ error: "Send terminate: [\"IN:8\", ...]" }, { status: 400, headers: H });
+  // keep only real classes of real CSEC countries
+  const clean = [...new Set(list)].filter((v) => {
+    const m = /^([A-Z]{2}):(\d+)$/.exec(v);
+    return !!m && !!CSEC_COUNTRIES[m[1]]?.classes.some((k) => k.code === m[2]);
+  });
+  await prisma.$executeRaw`UPDATE "Project" SET "csecTerminate" = ${clean}::text[], "updatedAt" = now() WHERE "id" = ${project.id}`;
+  return NextResponse.json({ ok: true, terminate: clean }, { headers: H });
 }
 
 export async function POST(_req: Request, ctx: Ctx) {
@@ -150,5 +173,6 @@ export async function DELETE(_req: Request, ctx: Ctx) {
     await prisma.$executeRaw`DELETE FROM "PrescreenOption" WHERE "questionId" = ANY(${ids}::text[])`;
     await prisma.$executeRaw`DELETE FROM "PrescreenQuestion" WHERE "id" = ANY(${ids}::text[])`;
   }
+  await prisma.$executeRaw`UPDATE "Project" SET "csecTerminate" = ARRAY[]::text[] WHERE "id" = ${project.id}`;
   return NextResponse.json({ ok: true, removed: ids.length, enabled: false, countries: status(studyCountries(project), []) }, { headers: H });
 }

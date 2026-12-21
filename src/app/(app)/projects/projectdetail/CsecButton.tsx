@@ -20,6 +20,9 @@ export default function CsecButton({ projectId }: { projectId: string }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  /** CSEC classes that terminate, "<country>:<code>" */
+  const [terminate, setTerminate] = useState<string[]>([]);
+  const [savedTerminate, setSavedTerminate] = useState<string[]>([]);
   const url = `/api/projects/${encodeURIComponent(projectId)}/csec`;
 
   const load = async () => {
@@ -28,6 +31,9 @@ export default function CsecButton({ projectId }: { projectId: string }) {
       const j = await r.json();
       setEnabled(!!j?.enabled);
       setCountries(Array.isArray(j?.countries) ? j.countries : []);
+      const t = Array.isArray(j?.terminate) ? j.terminate.map(String) : [];
+      setTerminate(t);
+      setSavedTerminate(t);
     } catch {
       /* keep last state */
     }
@@ -61,6 +67,34 @@ export default function CsecButton({ projectId }: { projectId: string }) {
     }
   };
 
+  const saveTerminate = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch(url, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ terminate }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j?.error || "Could not save.");
+      const t = Array.isArray(j.terminate) ? j.terminate.map(String) : [];
+      setTerminate(t);
+      setSavedTerminate(t);
+      setMsg({
+        ok: true,
+        text: t.length ? "Saved. Respondents in the ticked classes are terminated at the pre-screener." : "Saved. No class is terminated.",
+      });
+    } catch (e: any) {
+      setMsg({ ok: false, text: e?.message || "Could not save." });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const terminateChanged = [...terminate].sort().join() !== [...savedTerminate].sort().join();
+  const toggleTerminate = (key: string) =>
+    setTerminate((t) => (t.includes(key) ? t.filter((x) => x !== key) : [...t, key]));
+
   const supported = countries.filter((c) => c.supported);
   const unsupported = countries.filter((c) => !c.supported);
 
@@ -93,8 +127,9 @@ export default function CsecButton({ projectId }: { projectId: string }) {
             <div className="space-y-4 overflow-auto p-5 text-sm text-slate-700">
               <p>
                 Adds the SEC classification questions for this study&apos;s country to the pre-screener. From each respondent&apos;s
-                answers the tool works out their class and adds it to the client link as <b>CSEC=&lt;code&gt;</b>. The questions
-                never terminate anyone.
+                answers the tool works out their class and adds it to the client link as <b>CSEC=&lt;code&gt;</b>. Tick
+                <b> Terminate</b> for any class you don&apos;t want in this study: those respondents are terminated at the
+                pre-screener. Everyone else continues with their CSEC code.
               </p>
 
               {supported.map((c) => (
@@ -107,14 +142,36 @@ export default function CsecButton({ projectId }: { projectId: string }) {
                       {c.added ? "Questions on the pre-screener" : `${c.questions} question(s) to add`}
                     </span>
                   </div>
-                  <div className="text-xs text-slate-600">
-                    Codes sent:{" "}
-                    {c.classes.map((k) => (
-                      <span key={k.code} className="mr-2 inline-block">
-                        <b>{k.code}</b> = {k.label}
-                      </span>
-                    ))}
-                  </div>
+                  <table className="mt-1 w-full text-xs">
+                    <thead>
+                      <tr className="text-left text-slate-500">
+                        <th className="py-1 font-medium">Class</th>
+                        <th className="py-1 font-medium">Sent as</th>
+                        <th className="py-1 text-center font-medium">Terminate</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {c.classes.map((k) => {
+                        const key = `${c.country}:${k.code}`;
+                        const on = terminate.includes(key);
+                        return (
+                          <tr key={k.code} className={`border-t border-slate-100 ${on ? "bg-rose-50" : ""}`}>
+                            <td className="py-1 text-slate-800">{k.label}</td>
+                            <td className="py-1 font-mono text-slate-600">CSEC={k.code}</td>
+                            <td className="py-1 text-center">
+                              <input
+                                type="checkbox"
+                                aria-label={`Terminate ${k.label}`}
+                                checked={on}
+                                onChange={() => toggleTerminate(key)}
+                                disabled={busy}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               ))}
 
@@ -138,6 +195,14 @@ export default function CsecButton({ projectId }: { projectId: string }) {
               >
                 Remove CSEC
               </button>
+              <div className="flex gap-2">
+              <button
+                onClick={saveTerminate}
+                disabled={busy || !terminateChanged}
+                className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              >
+                Save terminations
+              </button>
               <button
                 onClick={() => act("POST")}
                 disabled={busy || supported.length === 0 || supported.every((c) => c.added)}
@@ -145,6 +210,7 @@ export default function CsecButton({ projectId }: { projectId: string }) {
               >
                 {busy ? "Working…" : enabled ? "Add missing questions" : "Add CSEC to pre-screener"}
               </button>
+              </div>
             </div>
           </div>
         </div>

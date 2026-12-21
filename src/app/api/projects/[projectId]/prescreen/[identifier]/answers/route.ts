@@ -7,6 +7,7 @@ import { getPrisma } from "@/lib/prisma";
 import { recalculateProjectQuotas } from "@/lib/quotas/recalculateProjectQuotas";
 import { isUsableExternalId } from "@/lib/identifiers";
 import { zipInList, zipSet } from "@/lib/zipcodes";
+import { CSEC_TITLE_PREFIX, csecForRespondent } from "@/lib/csec";
 
 /** A tiny type so we don't import Prisma at runtime */
 type PrismaClientLike = ReturnType<typeof getPrisma>;
@@ -780,6 +781,21 @@ export async function POST(
         }
 
         continue;
+      }
+    }
+
+    // CSEC: a class the project terminates (CSEC panel) fails the pre-screener
+    if (pass) {
+      const proj = await prisma.project.findUnique({ where: { id: projId }, select: { csecTerminate: true } });
+      const blocked = new Set((proj?.csecTerminate || []).map(String));
+      if (blocked.size > 0) {
+        const rows: { title: string; answerValue: string | null; selectedValues: string[] | null }[] = await prisma.$queryRaw`
+          SELECT q."title", a."answerValue", a."selectedValues"
+          FROM "PrescreenAnswer" a
+          JOIN "PrescreenQuestion" q ON q."id" = a."questionId"
+          WHERE a."respondentId" = ${respondentId} AND q."title" LIKE ${CSEC_TITLE_PREFIX + "%"}`;
+        const csec = csecForRespondent(rows);
+        if (csec && blocked.has(`${csec.country}:${csec.code}`)) pass = false;
       }
     }
 
