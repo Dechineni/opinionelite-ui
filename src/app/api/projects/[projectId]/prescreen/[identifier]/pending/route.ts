@@ -4,6 +4,8 @@ export const preferredRegion = "auto";
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
 import { isApiVendor } from "@/lib/vendor-api/redirects";
+import { normCsecCountry, parseCsecTitle } from "@/lib/csec";
+import { respondentCountry } from "@/lib/survey-routing";
 
 /**
  * Avoids Prisma `upsert` (which requires a transaction in Data Proxy/HTTP mode).
@@ -49,7 +51,7 @@ async function resolveProjectPreScreen(
 ) {
   const proj = await prisma.project.findFirst({
     where: { OR: [{ id: projectIdOrCode }, { code: projectIdOrCode }] },
-    select: { id: true, preScreen: true, status: true },
+    select: { id: true, preScreen: true, status: true, countryCode: true },
   });
   if (!proj) {
     const err = new Error("Project not found");
@@ -73,7 +75,7 @@ export async function GET(
     const supplierId = supplierIdRaw === "" ? null : supplierIdRaw;
 
     // Resolve project (by id or code) and read the Prescreen flag
-    const { id: realProjectId, preScreen, status } = await resolveProjectPreScreen(prisma, projectId);
+    const { id: realProjectId, preScreen, status, countryCode: projectCountry } = await resolveProjectPreScreen(prisma, projectId);
 
     // API vendors arriving at a paused or closed project go straight back as "survey closed"
     if (status !== "ACTIVE" && supplierId && (await isApiVendor(prisma, supplierId))) {
@@ -123,10 +125,35 @@ export async function GET(
       },
     });
 
+    // CSEC questions of a multi-country study: only the respondent's own country's set
+    const csecCountries = new Set(questions.map((q) => parseCsecTitle(q.title)?.cc).filter(Boolean) as string[]);
+    let csecKeep: string | null = null;
+    if (csecCountries.size > 1) {
+      let stored: string | null = null;
+      if (supplierId) {
+        const e = await prisma.supplierEntry
+          .findUnique({
+            where: { projectId_supplierCode_externalId: { projectId: realProjectId, supplierCode: supplierId, externalId: identifier } },
+            select: { countryCode: true },
+          })
+          .catch(() => null);
+        stored = e?.countryCode ?? null;
+      }
+      const rc = normCsecCountry(
+        respondentCountry({ param: url.searchParams.get("country"), stored, ip: req.headers.get("cf-ipcountry") })
+      );
+      csecKeep = rc && csecCountries.has(rc) ? rc : rc ? "" : normCsecCountry(projectCountry) || "";
+    }
+    const csecShown = (title: string) => {
+      if (csecKeep == null) return true;
+      const p = parseCsecTitle(title);
+      return !p || p.cc === csecKeep;
+    };
+
     // Pending = not yet answered
     // a text question's options (e.g. a ZIP code list) are for checking on the server, not for the page
     const pending = questions
-      .filter((q) => !answeredSet.has(q.id))
+      .filter((q) => !answeredSet.has(q.id) && csecShown(q.title))
       .map((q) => (q.controlType === "TEXT" ? { ...q, options: [] } : q));
 
     return NextResponse.json({ items: pending, preScreenEnabled: true });

@@ -10,6 +10,7 @@ import { claimSurveyLink, respondentCountry, routeRespondent, type CountryRow } 
 import { activeHashSecret, signUrl } from "@/lib/url-signing";
 import { checkEntrySecurity, ipHash, requestIp } from "@/lib/respondent-security";
 import { RECONTACT_1 } from "@/lib/recontact-links";
+import { CSEC_TITLE_PREFIX, csecForRespondent, withCsecParam } from "@/lib/csec";
 
 const isUniqueViolation = (e: any) => {
   const msg = String(e?.message || "");
@@ -72,6 +73,8 @@ type CacheValue = {
   uniqueIp: boolean;
   uniqueIpDepth: number | null;
   groupId: string | null;
+  /** CSEC questions on the pre-screener: add CSEC=<code> to the client link */
+  csec: boolean;
 };
 
 type CacheEntry = { v: CacheValue; exp: number };
@@ -117,6 +120,8 @@ async function loadProjectBasicsWithTimeout(
         uniqueIp: true,
         uniqueIpDepth: true,
         groupId: true,
+        preScreen: true,
+        prescreenQuestions: { where: { title: { startsWith: CSEC_TITLE_PREFIX } }, select: { id: true }, take: 1 },
       },
     }),
     new Promise<null>((_, rej) =>
@@ -135,6 +140,8 @@ async function loadProjectBasicsWithTimeout(
     uniqueIp: boolean;
     uniqueIpDepth: number | null;
     groupId: string | null;
+    preScreen: boolean;
+    prescreenQuestions: { id: string }[];
   } | null>;
 }
 
@@ -205,6 +212,7 @@ export async function GET(
   let uniqueIp = cached?.uniqueIp ?? false;
   let uniqueIpDepth: number | null = cached?.uniqueIpDepth ?? null;
   let groupId: string | null = cached?.groupId ?? null;
+  let csecOn = cached?.csec ?? false;
 
   if (cached) {
     projectIdReal = cached.id;
@@ -238,6 +246,7 @@ export async function GET(
       uniqueIp = !!project.uniqueIp;
       uniqueIpDepth = project.uniqueIpDepth ?? null;
       groupId = project.groupId ?? null;
+      csecOn = !!project.preScreen && project.prescreenQuestions.length > 0;
       const perCountryLinks =
         countryLinkMode === "PER_COUNTRY" && extraCountries.some((c) => (c.surveyLiveUrl || "").trim());
 
@@ -260,6 +269,7 @@ export async function GET(
         uniqueIp,
         uniqueIpDepth,
         groupId,
+        csec: csecOn,
       };
 
       memPut(`live:${projectId}`, cacheValue);
@@ -701,6 +711,25 @@ export async function GET(
   if (!hasIdentifierToken) {
     if (!absolute.searchParams.has("rid")) {
       absolute.searchParams.set("rid", pid);
+    }
+  }
+
+  // CSEC: the respondent's socio-economic class from their pre-screen answers -> CSEC=<code>
+  if (csecOn && haveRealId && externalId) {
+    try {
+      const rows: { title: string; answerValue: string | null; selectedValues: string[] | null }[] = await prisma.$queryRaw`
+        SELECT q."title", a."answerValue", a."selectedValues"
+        FROM "PrescreenAnswer" a
+        JOIN "PrescreenQuestion" q ON q."id" = a."questionId"
+        JOIN "Respondent" r ON r."id" = a."respondentId"
+        WHERE a."projectId" = ${projectIdReal}
+          AND r."externalId" = ${externalId}
+          AND r."supplierId" IS NOT DISTINCT FROM ${supplierId || null}::text
+          AND q."title" LIKE ${CSEC_TITLE_PREFIX + "%"}`;
+      const csec = csecForRespondent(rows, primaryCountry);
+      if (csec) withCsecParam(absolute, csec.code);
+    } catch (e) {
+      console.error("[survey-live] CSEC failed:", e);
     }
   }
 

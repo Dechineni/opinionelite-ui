@@ -15,6 +15,7 @@ import ProjectReportPanel from "./ProjectReportPanel";
 import QuotasPanel from "./QuotasPanel";
 import ProjectActivityChart from "./ProjectActivityChart";
 import StudyCountriesPanel from "./StudyCountriesPanel";
+import CsecButton from "./CsecButton";
 import { getProjectTabs } from "@/lib/project-tabs";
 
 function fmt(n: number | null | undefined, d = 2) {
@@ -310,6 +311,10 @@ export default async function ProjectDetail({
                   ["Speeder", speeder ? `Yes${speederDepth ? `: ${speederDepth}` : ""}` : "No"],
                 ]}
               />
+              <div className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-3">
+                <span className="text-xs text-slate-500">Client link:</span>
+                <CsecButton projectId={projectId} />
+              </div>
             </section>
             <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
               <h3 className="mb-3 text-base font-semibold text-slate-900">Devices</h3>
