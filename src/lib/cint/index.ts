@@ -30,6 +30,8 @@ export type CintConfig = {
   hashKey: string;
   /** where respondents go back to Cint; status, RID and hash are added */
   callbackUrl: string;
+  /** Completes go back to a different Cint URL */
+  completeCallbackUrl: string;
   /** names of the query parameters on the return link */
   statusParam: string;
   ridParam: string;
@@ -50,6 +52,7 @@ export const EMPTY_CONFIG: CintConfig = {
   validateOnEntry: false,
   hashKey: "",
   callbackUrl: "https://samplicio.us/s/ClientCallBack.aspx",
+  completeCallbackUrl: "https://www.samplicio.us/router/ClientCallBack.aspx",
   statusParam: "RIS",
   ridParam: "RID",
   hashParam: "hash",
@@ -256,7 +259,9 @@ export async function cintHash(key: string, url: string): Promise<string> {
  *   <callbackUrl>?RIS=10&RID=<rid>&hash=<HMAC-SHA1 of everything before "hash=">
  */
 export async function cintReturnUrl(cfg: CintConfig, rid: string, ris: number | null): Promise<string> {
-  const base = (cfg.callbackUrl || EMPTY_CONFIG.callbackUrl).trim();
+  const base = (
+    ris === 10 ? cfg.completeCallbackUrl || EMPTY_CONFIG.completeCallbackUrl : cfg.callbackUrl || EMPTY_CONFIG.callbackUrl
+  ).trim();
   const sep = base.includes("?") ? (base.endsWith("?") || base.endsWith("&") ? "" : "&") : "?";
   const sp = cfg.statusParam || "RIS";
   const rp = cfg.ridParam || "RID";
@@ -359,6 +364,8 @@ export type CintGroup = {
   launchJobId?: string | null;
   fieldingRunId?: string | null;
   lastError?: string | null;
+  /** traffic only from Cint's test supplier (980) */
+  test?: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -384,7 +391,8 @@ export function targetGroupBody(
   cfg: CintConfig,
   g: { name: string; locale: string; completesGoal: number; cpi: number; currency: string; loi: number; ir: number; startAt: string; endAt: string },
   liveUrl: string,
-  testUrl: string
+  testUrl: string,
+  opts: { testSupplier?: boolean } = {}
 ) {
   return {
     name: g.name.slice(0, 128),
@@ -402,8 +410,23 @@ export function targetGroupBody(
     locale: g.locale,
     completes_goal: g.completesGoal,
     ...(cfg.securityClientId ? { client_id: cfg.securityClientId } : {}),
+    // test: all traffic from Cint's test supplier (980), no real respondents
+    ...(opts.testSupplier
+      ? {
+          allocations: {
+            open_exchange_allocations: {
+              blocked_supplier_ids: null,
+              exchange_min_percentage: 0,
+              exchange_max_percentage: 100,
+              groups: [{ group_name: "Test supplier", min_percentage: 100, max_percentage: 100, supplier_ids: [CINT_TEST_SUPPLIER] }],
+            },
+          },
+        }
+      : {}),
   };
 }
+
+export const CINT_TEST_SUPPLIER = "980";
 
 /** Body for a feasibility estimate. */
 export function feasibilityBody(

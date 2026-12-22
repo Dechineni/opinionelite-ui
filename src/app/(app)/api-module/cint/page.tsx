@@ -18,6 +18,7 @@ type Settings = {
   hasS2sApiKey: boolean;
   hasHashKey: boolean;
   callbackUrl: string;
+  completeCallbackUrl: string;
   statusParam: string;
   ridParam: string;
   hashParam: string;
@@ -39,11 +40,12 @@ const FIELDS: { key: keyof Settings | "clientSecret" | "s2sApiKey" | "hashKey"; 
   { key: "projectManagerId", label: "Project manager ID" },
   { key: "currency", label: "Business unit currency", hint: "e.g. USD, GBP, EUR (CPI currency on Cint)" },
   { key: "hashKey", label: "SHA-1 hash key", secret: true, hint: "from your Cint integration consultant: signs the return redirects" },
-  { key: "callbackUrl", label: "Cint return URL", hint: "where respondents go back to Cint" },
+  { key: "completeCallbackUrl", label: "Cint return URL: Complete", hint: "RIS=10 goes here" },
+  { key: "callbackUrl", label: "Cint return URL: Terminate / Security / Over quota", hint: "RIS=20, 30, 40 go here" },
   { key: "statusParam", label: "Status parameter", hint: "RIS: 10 complete, 20 terminate, 30 quality, 40 over quota" },
   { key: "ridParam", label: "Respondent ID parameter" },
   { key: "hashParam", label: "Hash parameter" },
-  { key: "securityClientId", label: "Security client ID (optional)", hint: "only if Cint gives you one" },
+  { key: "securityClientId", label: "Security client ID", hint: "from Cint's SHA-1 email: set as each target group's client_id" },
   { key: "s2sApiKey", label: "S2S API key (optional)", secret: true, hint: "only used if there's no SHA-1 key" },
 ];
 

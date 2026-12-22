@@ -16,6 +16,7 @@ type Group = {
   endAt: string;
   status: "DRAFT" | "LAUNCHING" | "LIVE" | "PAUSED" | "COMPLETED" | "FAILED";
   lastError?: string | null;
+  test?: boolean;
   updatedAt: string;
 };
 type Resp = {
@@ -52,6 +53,7 @@ export default function CintPanel({ projectId }: { projectId: string }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [feas, setFeas] = useState<any>(null);
   const [f, setF] = useState({ locale: "", countryCode: "", completesGoal: "", cpi: "", loi: "", ir: "", endAt: "" });
+  const [testSupplier, setTestSupplier] = useState(true);
 
   const load = async () => {
     try {
@@ -178,7 +180,10 @@ export default function CintPanel({ projectId }: { projectId: string }) {
                 {groups.map((g) => (
                   <tr key={g.id} className="border-t border-slate-100 align-top">
                     <td className="py-2">
-                      <div className="font-medium text-slate-800">{g.name}</div>
+                      <div className="font-medium text-slate-800">
+                        {g.name}
+                        {g.test && <span className="ml-2 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800">TEST (980)</span>}
+                      </div>
                       <div className="font-mono text-[11px] text-slate-400">{g.id}</div>
                       {g.lastError && <div className="mt-1 text-rose-700">{g.lastError}</div>}
                     </td>
@@ -195,7 +200,13 @@ export default function CintPanel({ projectId }: { projectId: string }) {
                         <button
                           disabled={!!busy}
                           onClick={() => {
-                            if (window.confirm(`Launch "${g.name}" on Cint? Cint starts sending respondents (live, paid at ${g.cpi.toFixed(2)} ${g.currency} per complete).`))
+                            if (
+                              window.confirm(
+                                g.test
+                                  ? `Launch test target group "${g.name}"? Only Cint's test supplier (980) sends respondents.`
+                                  : `Launch "${g.name}" on Cint? Cint starts sending real respondents (paid at ${g.cpi.toFixed(2)} ${g.currency} per complete).`
+                              )
+                            )
                               act("launch", { action: "launch", groupId: g.id }, (j) =>
                                 j.group?.status === "LIVE" ? "Launched: live on Cint." : "Launch started on Cint. Click Refresh in a minute."
                               );
@@ -212,6 +223,24 @@ export default function CintPanel({ projectId }: { projectId: string }) {
                           className="rounded border border-slate-300 px-2 py-1 text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                         >
                           Refresh
+                        </button>
+                      )}
+                      {g.status === "LIVE" && (
+                        <button
+                          disabled={!!busy}
+                          onClick={() => act("pause", { action: "pause", groupId: g.id }, () => "Paused on Cint.")}
+                          className="rounded border border-amber-300 px-2 py-1 text-amber-800 hover:bg-amber-50 disabled:opacity-40"
+                        >
+                          Pause
+                        </button>
+                      )}
+                      {g.status === "PAUSED" && (
+                        <button
+                          disabled={!!busy}
+                          onClick={() => act("resume", { action: "resume", groupId: g.id }, () => "Resumed on Cint.")}
+                          className="rounded border border-emerald-300 px-2 py-1 text-emerald-800 hover:bg-emerald-50 disabled:opacity-40"
+                        >
+                          Resume
                         </button>
                       )}
                       {(g.status === "LIVE" || g.status === "PAUSED") && (
@@ -295,6 +324,10 @@ export default function CintPanel({ projectId }: { projectId: string }) {
                   <input type="date" className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5" value={f.endAt} onChange={(e) => setF((x) => ({ ...x, endAt: e.target.value }))} />
                 </label>
               </div>
+              <label className="mt-3 flex items-center gap-2 text-xs text-slate-700">
+                <input type="checkbox" checked={testSupplier} onChange={(e) => setTestSupplier(e.target.checked)} />
+                Test only: all traffic from Cint&apos;s test supplier (980), no real respondents
+              </label>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   disabled={!!busy || !f.locale}
@@ -311,7 +344,9 @@ export default function CintPanel({ projectId }: { projectId: string }) {
                   disabled={!!busy || cantCreate || !f.locale || !(Number(data.defaults.cpi) > 0)}
                   title={cantCreate ? `Missing in API → Cint: ${data.missing.api.join(", ")}` : undefined}
                   onClick={() =>
-                    act("create", { action: "create", ...formBody }, (j) => `Draft target group created on Cint (${j.group?.id}). Check it, then click Launch.`)
+                    act("create", { action: "create", ...formBody, test: testSupplier }, (j) =>
+                      `${testSupplier ? "Test" : "Draft"} target group created on Cint (${j.group?.id}). Click Launch when ready.`
+                    )
                   }
                   className="rounded-md bg-teal-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-700 disabled:opacity-40"
                 >

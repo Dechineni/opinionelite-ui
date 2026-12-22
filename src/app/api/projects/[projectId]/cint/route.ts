@@ -7,6 +7,7 @@
 //   POST { action: "launch", groupId }   -> launch the draft (async job on Cint)
 //   POST { action: "refresh", groupId }  -> check the launch job / fielding run
 //   POST { action: "close", groupId }    -> stop fielding (Cint marks it completed)
+//   POST { action: "pause" | "resume", groupId } -> pause / resume a live target group
 //   POST { action: "launch-all" }        -> every study country: create a target group if needed and launch it
 //   POST { action: "close-all" }         -> close every live target group
 export const runtime = "edge";
@@ -134,7 +135,7 @@ async function createGroup(
   cfg: CintConfig,
   project: Project,
   state: CintProjectState,
-  input: { locale: string; countryCode: string | null; completesGoal: number; loi: number; ir: number; endAt: unknown; name?: string }
+  input: { locale: string; countryCode: string | null; completesGoal: number; loi: number; ir: number; endAt: unknown; name?: string; test?: boolean }
 ): Promise<CintGroup> {
   const cpi = supplierCpiOf(project);
   if (!(cpi > 0)) throw new Error("Set the project's Supplier CPI first: Cint is paid the Supplier CPI.");
@@ -153,7 +154,7 @@ async function createGroup(
 
   const w = fieldingWindow(input.endAt);
   const g = {
-    name: String(input.name || `${project.code} ${input.countryCode || ""} ${input.locale}`).replace(/\s+/g, " ").trim(),
+    name: String(input.name || `${input.test ? "TEST " : ""}${project.code} ${input.countryCode || ""} ${input.locale}`).replace(/\s+/g, " ").trim(),
     locale: input.locale,
     completesGoal: Math.max(1, Math.round(input.completesGoal)),
     cpi,
@@ -163,7 +164,9 @@ async function createGroup(
     ...w,
   };
   const r = await cintApi(prisma, cfg, "POST", `${accountPath(cfg)}/projects/${encodeURIComponent(state.cintProjectId!)}/target-groups`, {
-    body: targetGroupBody(cfg, g, cintLiveUrl(origin, project.code, cfg.supplierCode), cintLiveUrl(origin, project.code, cfg.supplierCode, true)),
+    body: targetGroupBody(cfg, g, cintLiveUrl(origin, project.code, cfg.supplierCode), cintLiveUrl(origin, project.code, cfg.supplierCode, true), {
+      testSupplier: !!input.test,
+    }),
   });
   if (r.status >= 400 || !r.body?.id) throw new Error(cintErrorText(r.body, r.status));
 
@@ -180,6 +183,7 @@ async function createGroup(
     startAt: g.startAt,
     endAt: g.endAt,
     status: "DRAFT",
+    test: !!input.test,
     createdAt: nowIso(),
     updatedAt: nowIso(),
   };
@@ -243,6 +247,20 @@ async function launchGroup(prisma: any, cfg: CintConfig, state: CintProjectState
   group.status = "LAUNCHING";
   group.lastError = null;
   await refreshGroup(prisma, cfg, state, group);
+}
+
+/** Pause or resume a live target group (read the fielding run's ETag, then POST with If-Match). */
+async function pauseResumeGroup(prisma: any, cfg: CintConfig, state: CintProjectState, group: CintGroup, op: "pause" | "resume") {
+  if (!group.fieldingRunId) throw new Error("This target group has not gone live.");
+  const path = `${tgPath(cfg, state, group)}/fielding-runs/${encodeURIComponent(group.fieldingRunId)}`;
+  const run = await cintApi(prisma, cfg, "GET", path);
+  if (run.status >= 400) throw new Error(cintErrorText(run.body, run.status));
+  const etag = run.headers.get("etag") || (run.body?.version != null ? `W/"${run.body.version}"` : "");
+  const r = await cintApi(prisma, cfg, "POST", `${path}/${op}`, { headers: etag ? { "If-Match": etag } : {} });
+  if (r.status >= 400) throw new Error(cintErrorText(r.body, r.status));
+  group.status = op === "pause" ? "PAUSED" : "LIVE";
+  group.lastError = null;
+  group.updatedAt = nowIso();
 }
 
 /** Close a live target group (two steps: read the fielding run's ETag, then complete it). */
@@ -346,6 +364,7 @@ export async function POST(req: Request, ctx: Ctx) {
         ir: num(b.ir, project.ir),
         endAt: b.endAt || project.endDate,
         name: b.name,
+        test: !!b.test,
       });
       return NextResponse.json({ ok: true, group, state }, { headers: H });
     }
@@ -364,7 +383,7 @@ export async function POST(req: Request, ctx: Ctx) {
       const perCountry = Math.max(1, Math.ceil(project.sampleSize / Math.max(1, countries.length)));
       for (const cc of countries) {
         try {
-          let group = state.groups.find((g) => g.countryCode === cc && g.status !== "COMPLETED" && g.status !== "FAILED");
+          let group = state.groups.find((g) => g.countryCode === cc && !g.test && g.status !== "COMPLETED" && g.status !== "FAILED");
           if (group && (group.status === "LIVE" || group.status === "LAUNCHING" || group.status === "PAUSED")) {
             results.push({ country: cc, status: group.status });
             continue;
@@ -398,7 +417,7 @@ export async function POST(req: Request, ctx: Ctx) {
     if (b.action === "close-all") {
       const results: { country: string | null; status: string; error?: string }[] = [];
       for (const g of state.groups) {
-        if (g.status !== "LIVE" && g.status !== "PAUSED") continue;
+        if (g.test || (g.status !== "LIVE" && g.status !== "PAUSED")) continue;
         try {
           await closeGroup(prisma, cfg, state, g);
           results.push({ country: g.countryCode, status: g.status });
@@ -426,6 +445,11 @@ export async function POST(req: Request, ctx: Ctx) {
       await refreshGroup(prisma, cfg, state, group);
       await saveProjectState(prisma, project.id, state);
       return NextResponse.json({ ok: !group.lastError, error: group.lastError || undefined, group, state }, { headers: H });
+    }
+    if (b.action === "pause" || b.action === "resume") {
+      await pauseResumeGroup(prisma, cfg, state, group, b.action);
+      await saveProjectState(prisma, project.id, state);
+      return NextResponse.json({ ok: true, group, state }, { headers: H });
     }
     if (b.action === "close") {
       await closeGroup(prisma, cfg, state, group);

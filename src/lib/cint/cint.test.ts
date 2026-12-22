@@ -44,7 +44,7 @@ describe("Cint hashed redirect", () => {
     expect(await cintHash("key", "The quick brown fox jumps over the lazy dog")).toBe("3nybhbi3iqa8ino29wqQcBydtNk");
     const cfg: any = { ...EMPTY_CONFIG, hashKey: "key" };
     const u = await cintReturnUrl(cfg, "R1", 10);
-    const signed = "https://samplicio.us/s/ClientCallBack.aspx?RIS=10&RID=R1&";
+    const signed = "https://www.samplicio.us/router/ClientCallBack.aspx?RIS=10&RID=R1&";
     expect(u).toBe(signed + "hash=" + (await cintHash("key", signed)));
     expect(await cintReturnUrl({ ...EMPTY_CONFIG } as any, "R1", 20)).toBe("https://samplicio.us/s/ClientCallBack.aspx?RIS=20&RID=R1");
   });
@@ -64,5 +64,13 @@ describe("Cint locales", () => {
     expect(pickLocale(list, "BR", "eng")).toBe("por_br");
     expect(pickLocale(list, "UK", "eng")).toBe("eng_gb");
     expect(pickLocale(list, "XX", "eng") === null).toBe(true);
+  });
+});
+
+describe("Cint complete return URL", () => {
+  it("completes go to the router URL", async () => {
+    const cfg: any = { ...EMPTY_CONFIG };
+    expect(await cintReturnUrl(cfg, "R1", 10)).toBe("https://www.samplicio.us/router/ClientCallBack.aspx?RIS=10&RID=R1");
+    expect(await cintReturnUrl(cfg, "R1", 40)).toBe("https://samplicio.us/s/ClientCallBack.aspx?RIS=40&RID=R1");
   });
 });
