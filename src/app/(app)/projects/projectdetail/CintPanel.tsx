@@ -158,7 +158,7 @@ export default function CintPanel({ projectId }: { projectId: string }) {
           )}
           {data.missing.s2s.length > 0 && !notReady && (
             <div className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              No S2S key yet: outcomes won&apos;t be reported to Cint. Add it in API → Cint.
+              No SHA-1 hash key yet: respondents go back to Cint unsigned. Add it in API → Cint.
             </div>
           )}
 

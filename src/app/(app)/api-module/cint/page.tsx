@@ -16,6 +16,11 @@ type Settings = {
   validateOnEntry: boolean;
   hasClientSecret: boolean;
   hasS2sApiKey: boolean;
+  hasHashKey: boolean;
+  callbackUrl: string;
+  statusParam: string;
+  ridParam: string;
+  hashParam: string;
 };
 type LogRow = { rid: string; outcome: string | null; s2s: number | null; httpStatus: number | null; ok: boolean; note?: string; at: string };
 type Resp = {
@@ -26,18 +31,27 @@ type Resp = {
   returnLinks: Record<string, string>;
 };
 
-const FIELDS: { key: keyof Settings | "clientSecret" | "s2sApiKey"; label: string; secret?: boolean; hint?: string }[] = [
+const FIELDS: { key: keyof Settings | "clientSecret" | "s2sApiKey" | "hashKey"; label: string; secret?: boolean; hint?: string }[] = [
   { key: "clientId", label: "Client ID" },
   { key: "clientSecret", label: "Client secret", secret: true },
   { key: "accountId", label: "Account ID" },
   { key: "businessUnitId", label: "Business unit ID" },
   { key: "projectManagerId", label: "Project manager ID" },
   { key: "currency", label: "Business unit currency", hint: "e.g. USD, GBP, EUR (CPI currency on Cint)" },
-  { key: "s2sApiKey", label: "S2S API key", secret: true, hint: "for reporting outcomes (Complete / Term / OQ / Quality)" },
-  { key: "securityClientId", label: "Security client ID", hint: "set on each target group so S2S applies" },
+  { key: "hashKey", label: "SHA-1 hash key", secret: true, hint: "from your Cint integration consultant: signs the return redirects" },
+  { key: "callbackUrl", label: "Cint return URL", hint: "where respondents go back to Cint" },
+  { key: "statusParam", label: "Status parameter", hint: "RIS: 10 complete, 20 terminate, 30 quality, 40 over quota" },
+  { key: "ridParam", label: "Respondent ID parameter" },
+  { key: "hashParam", label: "Hash parameter" },
+  { key: "securityClientId", label: "Security client ID (optional)", hint: "only if Cint gives you one" },
+  { key: "s2sApiKey", label: "S2S API key (optional)", secret: true, hint: "only used if there's no SHA-1 key" },
 ];
 
-const S2S_NAME: Record<number, string> = { 5: "Complete", 2: "Screenout", 3: "Quota full", 4: "Quality" };
+const S2S_NAME: Record<number, string> = {
+  10: "Complete", 20: "Terminate", 30: "Quality", 40: "Over quota",
+  5: "Complete", 2: "Screenout", 3: "Quota full", 4: "Quality",
+};
+const hasSecret = (s: Settings, k: string) => (k === "clientSecret" ? s.hasClientSecret : k === "hashKey" ? s.hasHashKey : s.hasS2sApiKey);
 
 function CintSettings() {
   const [data, setData] = useState<Resp | null>(null);
@@ -107,7 +121,7 @@ function CintSettings() {
         <p className="mb-4 text-sm text-slate-600">
           Enter the values from your Cint API Starter Kit. Secrets are stored on the server and never shown again; leave a secret box
           empty to keep the saved one. Projects then get a <b>Cint</b> panel to check feasibility, launch and close target groups, and every
-          Cint respondent&apos;s outcome is reported to Cint server-to-server.
+          Cint respondent goes back to Cint with their status on a SHA-1 hashed redirect.
         </p>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {FIELDS.map((f) => (
@@ -115,8 +129,8 @@ function CintSettings() {
               <span className="mb-1 block font-medium text-slate-700">
                 {f.label}
                 {f.secret && (
-                  <span className={`ml-2 text-xs ${(f.key === "clientSecret" ? s.hasClientSecret : s.hasS2sApiKey) ? "text-emerald-700" : "text-amber-700"}`}>
-                    {(f.key === "clientSecret" ? s.hasClientSecret : s.hasS2sApiKey) ? "saved" : "not set"}
+                  <span className={`ml-2 text-xs ${hasSecret(s, f.key) ? "text-emerald-700" : "text-amber-700"}`}>
+                    {hasSecret(s, f.key) ? "saved" : "not set"}
                   </span>
                 )}
               </span>
@@ -172,9 +186,9 @@ function CintSettings() {
       <section className={ui.card}>
         <h2 className={ui.h2}>Cint supplier exit links</h2>
         <p className="mb-2 text-sm text-slate-600">
-          The Cint supplier&apos;s five exit links point here. Each reports the respondent&apos;s outcome to Cint (Complete 5, Screenout 2, Quota
-          full 3, Quality 4) and then sends them back to Cint. Only the outcome Opinion Elite recorded counts, so a Complete can&apos;t be faked
-          from a link.
+          The Cint supplier&apos;s five exit links point here. Each sends the respondent back to Cint&apos;s return URL with their status (RIS 10
+          complete, 20 terminate, 30 quality, 40 over quota) and a SHA-1 hash. Only the outcome Opinion Elite recorded counts, so a Complete
+          can&apos;t be faked from a link.
         </p>
         <div className="space-y-1 font-mono text-xs text-slate-600">
           {Object.entries(data.returnLinks).map(([k, v]) => (
@@ -187,7 +201,7 @@ function CintSettings() {
       </section>
 
       <section className={ui.card}>
-        <h2 className={ui.h2}>Outcomes reported to Cint (latest 100)</h2>
+        <h2 className={ui.h2}>Respondents sent back to Cint (latest 100)</h2>
         {data.log.length === 0 ? (
           <div className="text-sm text-slate-500">None yet.</div>
         ) : (
@@ -199,7 +213,7 @@ function CintSettings() {
                   <th className={ui.th}>RID</th>
                   <th className={ui.th}>Outcome</th>
                   <th className={ui.th}>Sent as</th>
-                  <th className={ui.th}>Cint reply</th>
+                  <th className={ui.th}>S2S reply</th>
                   <th className={ui.th}>Note</th>
                 </tr>
               </thead>

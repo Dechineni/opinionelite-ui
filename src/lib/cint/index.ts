@@ -26,9 +26,17 @@ export type CintConfig = {
   currency: string;
   /** check each RID with Cint when the respondent arrives */
   validateOnEntry: boolean;
+  /** SHA-1 HMAC key for hashed return redirects (from the Cint integration consultant) */
+  hashKey: string;
+  /** where respondents go back to Cint; status, RID and hash are added */
+  callbackUrl: string;
+  /** names of the query parameters on the return link */
+  statusParam: string;
+  ridParam: string;
+  hashParam: string;
 };
 
-export const SECRET_FIELDS = ["clientSecret", "s2sApiKey"] as const;
+export const SECRET_FIELDS = ["clientSecret", "s2sApiKey", "hashKey"] as const;
 export const EMPTY_CONFIG: CintConfig = {
   clientId: "",
   clientSecret: "",
@@ -40,6 +48,11 @@ export const EMPTY_CONFIG: CintConfig = {
   supplierCode: "",
   currency: "USD",
   validateOnEntry: false,
+  hashKey: "",
+  callbackUrl: "https://samplicio.us/s/ClientCallBack.aspx",
+  statusParam: "RIS",
+  ridParam: "RID",
+  hashParam: "hash",
 };
 
 const KEY_CONFIG = "cint_config";
@@ -77,8 +90,8 @@ export async function saveCintConfig(prisma: any, cfg: CintConfig): Promise<void
 
 /** Settings without the secrets, for the settings page. */
 export function maskConfig(cfg: CintConfig) {
-  const { clientSecret, s2sApiKey, ...rest } = cfg;
-  return { ...rest, hasClientSecret: !!clientSecret, hasS2sApiKey: !!s2sApiKey };
+  const { clientSecret, s2sApiKey, hashKey, ...rest } = cfg;
+  return { ...rest, hasClientSecret: !!clientSecret, hasS2sApiKey: !!s2sApiKey, hasHashKey: !!hashKey };
 }
 
 /** Which settings are still missing for buying (api) and for outcomes (s2s). */
@@ -90,8 +103,9 @@ export function missingSettings(cfg: CintConfig): { api: string[]; s2s: string[]
   if (!cfg.businessUnitId) api.push("Business unit ID");
   if (!cfg.projectManagerId) api.push("Project manager ID");
   if (!cfg.supplierCode) api.push("Cint supplier (click Set up Cint supplier)");
+  // outcomes go back by a hashed redirect (SHA-1 key) or server-to-server (S2S key)
   const s2s: string[] = [];
-  if (!cfg.s2sApiKey) s2s.push("S2S API key");
+  if (!cfg.hashKey && !cfg.s2sApiKey) s2s.push("SHA-1 hash key");
   return { api, s2s };
 }
 
@@ -198,6 +212,53 @@ export function s2sStatusFor(outcome: string | null | undefined): number | null 
     default:
       return null;
   }
+}
+
+/** Opinion Elite outcome -> Cint redirect status (RIS): Complete 10, Terminate 20, Quality 30, Over quota 40. */
+export function risFor(outcome: string | null | undefined): number | null {
+  switch (String(outcome || "").toUpperCase()) {
+    case "COMPLETE":
+      return 10;
+    case "TERMINATE":
+      return 20;
+    case "QUALITY_TERM":
+    case "QUALITYTERM":
+    case "SECURITY_TERM":
+      return 30;
+    case "OVER_QUOTA":
+    case "OVERQUOTA":
+    case "SURVEY_CLOSE":
+    case "CLOSE":
+      return 40;
+    default:
+      return null;
+  }
+}
+
+/** Cint / Lucid hash: HMAC-SHA1 of the URL (including its trailing "&"), base64, URL-safe, no padding. */
+export async function cintHash(key: string, url: string): Promise<string> {
+  const enc = new TextEncoder();
+  const k = await crypto.subtle.importKey("raw", enc.encode(key), { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(url)));
+  let bin = "";
+  for (const b of sig) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/**
+ * Return link to Cint with the status (and the hash when a key is set):
+ *   <callbackUrl>?RIS=10&RID=<rid>&hash=<HMAC-SHA1 of everything before "hash=">
+ */
+export async function cintReturnUrl(cfg: CintConfig, rid: string, ris: number | null): Promise<string> {
+  const base = (cfg.callbackUrl || EMPTY_CONFIG.callbackUrl).trim();
+  const sep = base.includes("?") ? (base.endsWith("?") || base.endsWith("&") ? "" : "&") : "?";
+  const sp = cfg.statusParam || "RIS";
+  const rp = cfg.ridParam || "RID";
+  let url = `${base}${sep}${ris != null ? `${encodeURIComponent(sp)}=${ris}&` : ""}${encodeURIComponent(rp)}=${encodeURIComponent(rid)}`;
+  if (!cfg.hashKey) return url;
+  url += "&";
+  const h = await cintHash(cfg.hashKey, url);
+  return `${url}${encodeURIComponent(cfg.hashParam || "hash")}=${h}`;
 }
 
 /** Status from the return link ("s=complete" etc.) -> outcome name. */

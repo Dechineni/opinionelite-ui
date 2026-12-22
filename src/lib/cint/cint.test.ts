@@ -32,3 +32,20 @@ describe("Cint", () => {
     expect(b.client_id).toBe("sc");
   });
 });
+
+import { cintHash, cintReturnUrl, risFor } from "./index";
+describe("Cint hashed redirect", () => {
+  it("RIS codes and hash", async () => {
+    expect(risFor("COMPLETE")).toBe(10);
+    expect(risFor("TERMINATE")).toBe(20);
+    expect(risFor("QUALITY_TERM")).toBe(30);
+    expect(risFor("SURVEY_CLOSE")).toBe(40);
+    // HMAC-SHA1("key", "The quick brown fox jumps over the lazy dog") = de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9
+    expect(await cintHash("key", "The quick brown fox jumps over the lazy dog")).toBe("3nybhbi3iqa8ino29wqQcBydtNk");
+    const cfg: any = { ...EMPTY_CONFIG, hashKey: "key" };
+    const u = await cintReturnUrl(cfg, "R1", 10);
+    const signed = "https://samplicio.us/s/ClientCallBack.aspx?RIS=10&RID=R1&";
+    expect(u).toBe(signed + "hash=" + (await cintHash("key", signed)));
+    expect(await cintReturnUrl({ ...EMPTY_CONFIG } as any, "R1", 20)).toBe("https://samplicio.us/s/ClientCallBack.aspx?RIS=20&RID=R1");
+  });
+});
