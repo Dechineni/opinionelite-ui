@@ -255,6 +255,16 @@ export default function CintPanel({ projectId }: { projectId: string }) {
                           Close
                         </button>
                       )}
+                      {(g.status === "FAILED" || g.status === "COMPLETED" || g.status === "DRAFT") && (
+                        <button
+                          disabled={!!busy}
+                          title="Remove from this list (nothing changes on Cint)"
+                          onClick={() => act("remove", { action: "remove", groupId: g.id }, () => "Removed from the list.")}
+                          className="rounded border border-slate-200 px-2 py-1 text-slate-500 hover:bg-slate-50 disabled:opacity-40"
+                        >
+                          Remove
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

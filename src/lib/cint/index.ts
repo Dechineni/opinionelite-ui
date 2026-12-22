@@ -433,13 +433,13 @@ export function targetGroupBody(
     // test: all traffic from Cint's test supplier (980), no real respondents
     ...(opts.testSupplier
       ? {
+          // as in Cint's test-supplier guide: one group with supplier 980, open exchange at 0%
           allocations: {
             open_exchange_allocations: {
-              blocked_supplier_ids: null,
-              // the test group takes 100%, so nothing is left for the open exchange
-              exchange_min_percentage: 0,
+              blocked_supplier_ids: [],
+              groups: [{ max_percentage: 100, min_percentage: 0, group_name: "Test supplier only", suppliers: [CINT_TEST_SUPPLIER] }],
               exchange_max_percentage: 0,
-              groups: [{ group_name: "Test supplier", min_percentage: 100, max_percentage: 100, supplier_ids: [CINT_TEST_SUPPLIER] }],
+              exchange_min_percentage: 0,
             },
           },
         }

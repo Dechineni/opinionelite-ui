@@ -8,6 +8,7 @@
 //   POST { action: "refresh", groupId }  -> check the launch job / fielding run
 //   POST { action: "close", groupId }    -> stop fielding (Cint marks it completed)
 //   POST { action: "pause" | "resume", groupId } -> pause / resume a live target group
+//   POST { action: "remove", groupId }   -> take a failed / finished / draft target group off the list
 //   POST { action: "launch-all" }        -> every study country: create a target group if needed and launch it
 //   POST { action: "close-all" }         -> close every live target group
 export const runtime = "edge";
@@ -432,6 +433,16 @@ export async function POST(req: Request, ctx: Ctx) {
     /* ---------------- one target group ---------------- */
     const group = state.groups.find((g) => g.id === String(b?.groupId || ""));
     if (!group) return NextResponse.json({ error: "Target group not found on this project" }, { status: 404, headers: H });
+
+    // take a failed / finished / unused draft off the list (nothing changes on Cint)
+    if (b.action === "remove") {
+      if (group.status === "LIVE" || group.status === "PAUSED" || group.status === "LAUNCHING") {
+        return NextResponse.json({ error: "Close it first: this target group is still running on Cint." }, { status: 400, headers: H });
+      }
+      state.groups = state.groups.filter((g) => g.id !== group.id);
+      await saveProjectState(prisma, project.id, state);
+      return NextResponse.json({ ok: true, state }, { headers: H });
+    }
 
     if (b.action === "launch") {
       try {
