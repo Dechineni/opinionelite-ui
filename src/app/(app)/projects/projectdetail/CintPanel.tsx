@@ -123,7 +123,9 @@ export default function CintPanel({ projectId }: { projectId: string }) {
 
   if (!data) return null;
   const groups = data.state.groups;
-  const notReady = data.missing.api.length > 0;
+  // feasibility works with just the sign-in; creating needs everything
+  const notReady = data.missing.api.some((m) => !/project manager|supplier/i.test(m));
+  const cantCreate = data.missing.api.length > 0;
   const formBody = { ...f, completesGoal: Number(f.completesGoal), cpi: Number(f.cpi), loi: Number(f.loi), ir: Number(f.ir), endAt: f.endAt ? `${f.endAt}T23:00:00.000Z` : null };
 
   return (
@@ -147,6 +149,11 @@ export default function CintPanel({ projectId }: { projectId: string }) {
           {notReady && (
             <div className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
               Finish the Cint settings first (API → Cint): {data.missing.api.join(", ")}
+            </div>
+          )}
+          {cantCreate && !notReady && (
+            <div className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              Feasibility works now. To create target groups, add in API → Cint: {data.missing.api.join(", ")}
             </div>
           )}
           {data.missing.s2s.length > 0 && !notReady && (
@@ -293,7 +300,8 @@ export default function CintPanel({ projectId }: { projectId: string }) {
                   {busy === "feasibility" ? "Checking…" : "Check feasibility & price"}
                 </button>
                 <button
-                  disabled={!!busy || !f.locale || !(Number(f.cpi) > 0)}
+                  disabled={!!busy || cantCreate || !f.locale || !(Number(f.cpi) > 0)}
+                  title={cantCreate ? `Missing in API → Cint: ${data.missing.api.join(", ")}` : undefined}
                   onClick={() =>
                     act("create", { action: "create", ...formBody }, (j) => `Draft target group created on Cint (${j.group?.id}). Check it, then click Launch.`)
                   }

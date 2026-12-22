@@ -140,10 +140,12 @@ export async function POST(req: Request, ctx: Ctx) {
   const project = await loadProject(prisma, projectId);
   if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404, headers: H });
   const cfg = await loadCintConfig(prisma);
-  const miss = missingSettings(cfg);
-  if (miss.api.length) return NextResponse.json({ error: `Cint settings missing: ${miss.api.join(", ")}` }, { status: 400, headers: H });
-
   const b: any = await req.json().catch(() => ({}));
+  const miss = missingSettings(cfg);
+  // a feasibility check only needs the sign-in, account and business unit
+  const needed = b?.action === "feasibility" ? miss.api.filter((m) => !/project manager|supplier/i.test(m)) : miss.api;
+  if (needed.length) return NextResponse.json({ error: `Cint settings missing: ${needed.join(", ")}` }, { status: 400, headers: H });
+
   const state = await loadProjectState(prisma, project.id);
   const now = () => new Date().toISOString();
   const findGroup = () => state.groups.find((g) => g.id === String(b?.groupId || ""));
