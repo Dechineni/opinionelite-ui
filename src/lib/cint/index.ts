@@ -411,7 +411,7 @@ export function targetGroupBody(
     completes_goal: g.completesGoal,
     ...(cfg.securityClientId ? { client_id: cfg.securityClientId } : {}),
     // required by Cint; "prevent overfill" is Cint's recommended module for API projects
-    fielding_assistant_assignment: { quota_overlay: { prevent_overfill: true } },
+    fielding_assistant_assignment: { quota_overlay: { prevent_overfill: true, balance_fill: false } },
     // test: all traffic from Cint's test supplier (980), no real respondents
     ...(opts.testSupplier
       ? {
