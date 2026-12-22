@@ -410,14 +410,17 @@ export function targetGroupBody(
     locale: g.locale,
     completes_goal: g.completesGoal,
     ...(cfg.securityClientId ? { client_id: cfg.securityClientId } : {}),
+    // required by Cint; "prevent overfill" is Cint's recommended module for API projects
+    fielding_assistant_assignment: { quota_overlay: { prevent_overfill: true } },
     // test: all traffic from Cint's test supplier (980), no real respondents
     ...(opts.testSupplier
       ? {
           allocations: {
             open_exchange_allocations: {
               blocked_supplier_ids: null,
+              // the test group takes 100%, so nothing is left for the open exchange
               exchange_min_percentage: 0,
-              exchange_max_percentage: 100,
+              exchange_max_percentage: 0,
               groups: [{ group_name: "Test supplier", min_percentage: 100, max_percentage: 100, supplier_ids: [CINT_TEST_SUPPLIER] }],
             },
           },
