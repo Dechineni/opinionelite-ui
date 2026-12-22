@@ -11,11 +11,6 @@ type ApiClient = {
   code: string;
   name: string;
   countryCode: string;
-  contactPerson: string;
-  contactNumber: string | null;
-  email: string | null;
-  website: string | null;
-  createdAt: string;
 };
 
 type ApiListResponse = {
@@ -42,6 +37,8 @@ export default function ClientList() {
   const [total, setTotal] = useState(0);
   const [activeCount, setActiveCount] = useState<number | undefined>(undefined);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
   const router = useRouter();
   
   // country code -> name map
@@ -51,29 +48,75 @@ export default function ClientList() {
     return m;
   }, []);
 
-  // debounce search slightly
+  // OE-PERF-05: Debounced Client List loading with cancellation and retry.
   useEffect(() => {
-    const ctrl = new AbortController();
-    const t = setTimeout(async () => {
+    const controller = new AbortController();
+    let cancelled = false;
+
+    const timer = setTimeout(async () => {
+      if (cancelled) return;
+
       setLoading(true);
+      setError(null);
+
       try {
-        const url = `/api/client?q=${encodeURIComponent(q)}&page=${page}&pageSize=${pageSize}`;
-        const res = await fetch(url, { signal: ctrl.signal });
-        const data: ApiListResponse = await res.json();
+        const params = new URLSearchParams({
+          view: "list",
+          q: q.trim(),
+          page: String(page),
+          pageSize: String(pageSize),
+        });
+
+        const response = await fetch(
+          `/api/client?${params.toString()}`,
+          { signal: controller.signal }
+        );
+
+        if (!response.ok) {
+          throw new Error(`Request failed (${response.status})`);
+        }
+
+        const data: ApiListResponse = await response.json();
+
+        if (cancelled) return;
+
+        const lastPage = Math.max(
+          1,
+          Math.ceil(data.total / pageSize)
+        );
+
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+
         setRows(data.items);
         setTotal(data.total);
         setActiveCount(data.active);
-      } catch {
-        // ignore aborted/failed
+      } catch (err: unknown) {
+        if (cancelled || controller.signal.aborted) return;
+
+        setRows([]);
+        setTotal(0);
+        setActiveCount(undefined);
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Failed to load clients"
+        );
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }, 200);
+
     return () => {
-      ctrl.abort();
-      clearTimeout(t);
+      cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
     };
-  }, [q, page]);
+  }, [q, page, retryKey]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const current = Math.min(page, totalPages);
@@ -167,8 +210,25 @@ export default function ClientList() {
                 ))}
               {!loading && rows.length === 0 && (
                 <tr>
-                  <td className="px-4 py-10 text-center text-slate-500" colSpan={6}>
-                    No results.
+                  <td
+                    className="px-4 py-10 text-center text-slate-500"
+                    colSpan={6}
+                  >
+                    {error ? (
+                      <div className="flex flex-col items-center gap-3">
+                        <span role="alert">Error: {error}</span>
+
+                        <button
+                          type="button"
+                          onClick={() => setRetryKey((key) => key + 1)}
+                          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    ) : (
+                      "No results."
+                    )}
                   </td>
                 </tr>
               )}

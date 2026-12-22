@@ -41,9 +41,19 @@ const countryName = (code: string) =>
   COUNTRIES.find((c) => c.code === code)?.name ?? code;
 
 // tiny fetch helper
-async function getJSON<T>(url: string): Promise<T> {
-  const r = await fetch(url, { cache: "no-store" });
-  if (!r.ok) throw new Error(await r.text());
+async function getJSON<T>(
+  url: string,
+  signal?: AbortSignal
+): Promise<T> {
+  const r = await fetch(url, {
+    cache: "no-store",
+    signal,
+  });
+
+  if (!r.ok) {
+    throw new Error(`Request failed (${r.status})`);
+  }
+
   return r.json();
 }
 
@@ -51,6 +61,7 @@ async function getJSON<T>(url: string): Promise<T> {
 export default function SupplierList() {
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  const [debouncedQ, setDebouncedQ] = useState("");
   const pageSize = 10;
 
   const [rows, setRows] = useState<Supplier[]>([]);
@@ -59,39 +70,76 @@ export default function SupplierList() {
   const [inactiveCount, setInactiveCount] = useState(0); // api=false
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
   const router = useRouter();
 
-  // fetch list
+  // OE-PERF-05: Debounce Supplier List search requests.
   useEffect(() => {
-    let cancel = false;
-    async function run() {
-      try {
-        setLoading(true);
-        setErr(null);
+    const timer = setTimeout(() => {
+      setDebouncedQ(q);
+    }, 300);
 
+    return () => clearTimeout(timer);
+  }, [q]);
+
+  // fetch list
+  // OE-PERF-05: Fetch optimized Supplier List with cancellation.
+  useEffect(() => {
+    const controller = new AbortController();
+    let cancelled = false;
+
+    async function run() {
+      setLoading(true);
+      setErr(null);
+
+      try {
         const params = new URLSearchParams();
-        if (q.trim()) params.set("q", q.trim());
+
+        if (debouncedQ.trim()) {
+          params.set("q", debouncedQ.trim());
+        }
+
         params.set("page", String(page));
         params.set("pageSize", String(pageSize));
 
-        const { items, total } = await getJSON<ListResp>(
-          `/api/supplier?${params.toString()}`
+        const data = await getJSON<ListResp>(
+          `/api/supplier?view=list&${params.toString()}`,
+          controller.signal
         );
 
-        if (cancel) return;
-        setRows(items);
-        setTotal(total);
-      } catch (e: any) {
-        if (!cancel) setErr(e?.message ?? "Failed to load suppliers");
+        if (cancelled) return;
+
+        const lastPage = Math.max(1, Math.ceil(data.total / pageSize));
+
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+
+        setRows(data.items);
+        setTotal(data.total);
+      } catch (e: unknown) {
+        if (cancelled || controller.signal.aborted) return;
+
+        setRows([]);
+        setTotal(0);
+        setErr(
+          e instanceof Error ? e.message : "Failed to load suppliers"
+        );
       } finally {
-        if (!cancel) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }
-    run();
+
+    void run();
+
     return () => {
-      cancel = true;
+      cancelled = true;
+      controller.abort();
     };
-  }, [q, page]);
+  }, [debouncedQ, page, retryKey]);
 
   // fetch counts for “Active / InActive”
   useEffect(() => {
@@ -121,7 +169,6 @@ export default function SupplierList() {
   // pagination calculations (based on total from API)
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const current = Math.min(page, totalPages);
-
   const pageNums = useMemo(() => {
     const out: (number | "…")[] = [];
     if (totalPages <= 8) {
@@ -220,7 +267,21 @@ export default function SupplierList() {
               {!loading && rows.length === 0 && (
                 <tr>
                   <td className="px-4 py-10 text-center text-slate-500" colSpan={5}>
-                    {err ? `Error: ${err}` : "No results."}
+                    {err ? (
+                      <div className="flex flex-col items-center gap-3">
+                        <span role="alert">Error: {err}</span>
+
+                        <button
+                          type="button"
+                          onClick={() => setRetryKey((key) => key + 1)}
+                          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    ) : (
+                      "No results."
+                    )}
                   </td>
                 </tr>
               )}

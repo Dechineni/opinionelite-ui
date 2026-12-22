@@ -34,6 +34,7 @@ export async function GET(req: Request) {
   const q = (searchParams.get('q') ?? '').trim();
   const country = (searchParams.get('country') ?? '').trim();
   const apiFlag = searchParams.get('api');
+  const listView = searchParams.get('view') === 'list';
   const page = Math.max(1, toInt(searchParams.get('page'), 1));
   const pageSize = boundedPageSize(searchParams.get('pageSize'), 10, 100);
 
@@ -54,6 +55,30 @@ export async function GET(req: Request) {
   };
 
   try {
+    // OE-PERF-05: Lightweight response for Supplier List.
+    // Preserve existing full and lite API contracts.
+    if (listView) {
+      const [items, total] = await Promise.all([
+        prisma.supplier.findMany({
+          where,
+          orderBy: [
+            { createdAt: 'desc' },
+            { id: 'desc' },
+          ],
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            countryCode: true,
+          },
+        }),
+        prisma.supplier.count({ where }),
+      ]);
+
+      return NextResponse.json({ items, total });
+    }
     const [items, total] = await Promise.all([
       prisma.supplier.findMany({
         where,
