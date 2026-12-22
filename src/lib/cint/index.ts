@@ -379,11 +379,20 @@ export async function saveProjectState(prisma: any, projectId: string, s: CintPr
 }
 
 /** Opinion Elite entry link for Cint respondents, with Cint's RID placeholder. */
-export function cintLiveUrl(origin: string, projectCode: string, supplierCode: string, test = false): string {
-  const u =
+export function cintLiveUrl(origin: string, projectCode: string, supplierCode: string, test = false, country?: string | null): string {
+  let u =
     `${origin.replace(/\/+$/, "")}/Survey?projectId=${encodeURIComponent(projectCode)}` +
     `&supplierId=${encodeURIComponent(supplierCode)}&id=[%RID%]`;
+  // a Cint target group is one country: pass it so routing doesn't depend on the respondent's IP
+  const cc = String(country || "").trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(cc)) u += `&country=${cc}`;
   return test ? `${u}&test=1` : u;
+}
+
+/** Country of a Cint locale code such as "eng_us" -> "US". */
+export function localeCountry(locale: string | null | undefined): string | null {
+  const m = /_([a-z]{2})$/i.exec(String(locale || "").trim());
+  return m ? m[1].toUpperCase() : null;
 }
 
 /** Body for creating a draft target group. */

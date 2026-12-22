@@ -295,6 +295,7 @@ if (supplierId) launchUrl.searchParams.set("supplierId", supplierId);
 launchUrl.searchParams.set("id", rid);
 
 if (recid) launchUrl.searchParams.set("recid", recid);
+if (country) launchUrl.searchParams.set("country", country);
 
 // IMPORTANT FLOW FLAGS
 launchUrl.searchParams.set("stage", "prescreen");

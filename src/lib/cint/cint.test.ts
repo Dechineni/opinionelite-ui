@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cintCallbackUrl, cintExitLinks, cintLiveUrl, maskConfig, missingSettings, outcomeFromParam, outcomeToReport, s2sStatusFor, targetGroupBody, EMPTY_CONFIG } from "./index";
+import { cintCallbackUrl, cintExitLinks, cintLiveUrl, localeCountry, maskConfig, missingSettings, outcomeFromParam, outcomeToReport, s2sStatusFor, targetGroupBody, EMPTY_CONFIG } from "./index";
 
 describe("Cint", () => {
   it("maps outcomes to S2S codes", () => {
@@ -18,6 +18,8 @@ describe("Cint", () => {
   });
   it("links", () => {
     expect(cintLiveUrl("https://opinion-elite.com/", "SR1", "S1050")).toBe("https://opinion-elite.com/Survey?projectId=SR1&supplierId=S1050&id=[%RID%]");
+    expect(cintLiveUrl("https://opinion-elite.com", "SR1", "S1050", true, "us")).toBe("https://opinion-elite.com/Survey?projectId=SR1&supplierId=S1050&id=[%RID%]&country=US&test=1");
+    expect(localeCountry("eng_us")).toBe("US");
     expect(cintExitLinks("https://opinion-elite.com").completeUrl).toBe("https://opinion-elite.com/api/cint/return?s=complete&rid=[identifier]");
     expect(cintCallbackUrl("ab-1")).toBe("https://samplicio.us/s/ClientCallBack.aspx?RID=ab-1");
   });

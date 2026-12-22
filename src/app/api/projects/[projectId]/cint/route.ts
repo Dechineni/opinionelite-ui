@@ -23,6 +23,7 @@ import {
   cintErrorText,
   cintExitLinks,
   cintLiveUrl,
+  localeCountry,
   cintLocales,
   feasibilityBody,
   loadCintConfig,
@@ -165,7 +166,7 @@ async function createGroup(
     ...w,
   };
   const r = await cintApi(prisma, cfg, "POST", `${accountPath(cfg)}/projects/${encodeURIComponent(state.cintProjectId!)}/target-groups`, {
-    body: targetGroupBody(cfg, g, cintLiveUrl(origin, project.code, cfg.supplierCode), cintLiveUrl(origin, project.code, cfg.supplierCode, true), {
+    body: targetGroupBody(cfg, g, cintLiveUrl(origin, project.code, cfg.supplierCode, false, input.countryCode || localeCountry(input.locale)), cintLiveUrl(origin, project.code, cfg.supplierCode, true, input.countryCode || localeCountry(input.locale)), {
       testSupplier: !!input.test,
     }),
   });
