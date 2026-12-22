@@ -410,6 +410,24 @@ export function targetGroupBody(
     locale: g.locale,
     completes_goal: g.completesGoal,
     ...(cfg.securityClientId ? { client_id: cfg.securityClientId } : {}),
+    // general population: adults 18-99 (Cint's age question 42), no quotas; our pre-screener does the screening
+    profiling: {
+      profile_adjustment_type: "percentage",
+      profiles: [
+        {
+          object: "regular",
+          question_id: CINT_AGE_QUESTION,
+          quotas_enabled: false,
+          targets: [
+            {
+              text: "18-99",
+              conditions: [{ object: "range", question_id: CINT_AGE_QUESTION, min: 18, max: 99 }],
+              quota: { completes_goal_percentage: 100 },
+            },
+          ],
+        },
+      ],
+    },
     // required by Cint; "prevent overfill" is Cint's recommended module for API projects
     fielding_assistant_assignment: { quota_overlay: { prevent_overfill: true, balance_fill: false } },
     // test: all traffic from Cint's test supplier (980), no real respondents
@@ -430,6 +448,8 @@ export function targetGroupBody(
 }
 
 export const CINT_TEST_SUPPLIER = "980";
+/** Cint's standard age question */
+export const CINT_AGE_QUESTION = 42;
 
 /** Body for a feasibility estimate. */
 export function feasibilityBody(
