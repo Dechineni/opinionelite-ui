@@ -84,6 +84,13 @@ function CintSettings() {
       const names = (j.units || []).map((u: any) => `${u.name || u.id}${u.currency ? ` (${u.currency})` : ""}`).join(", ");
       return `Connected to Cint.${j.businessUnitFound ? " Your business unit was found." : " Note: the business unit ID wasn't in the account's list."} Business units: ${names || "none returned"}`;
     });
+  const [users, setUsers] = useState<{ id: string; name: string; email: string }[] | null>(null);
+  const findUsers = () =>
+    run(async () => {
+      const j = await api<any>("/api/cint/settings", { method: "POST", body: JSON.stringify({ action: "users" }) });
+      setUsers(j.users || []);
+      return `${(j.users || []).length} user(s) on your Cint account. Click one to use it as the project manager.`;
+    });
   const setupSupplier = () =>
     run(async () => {
       const j = await api<any>("/api/cint/settings", { method: "POST", body: JSON.stringify({ action: "setup-supplier" }) });
@@ -133,10 +140,27 @@ function CintSettings() {
           <button onClick={test} disabled={busy} className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">
             Test connection
           </button>
+          <button onClick={findUsers} disabled={busy} className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">
+            Find project manager ID
+          </button>
           <button onClick={setupSupplier} disabled={busy} className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">
             {data.supplier ? `Update Cint supplier (${data.supplier.code})` : "Set up Cint supplier"}
           </button>
         </div>
+        {users && users.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {users.map((u) => (
+              <button
+                key={u.id}
+                type="button"
+                onClick={() => setForm((x) => ({ ...x, projectManagerId: u.id }))}
+                className={`rounded border px-2 py-1 text-xs ${form.projectManagerId === u.id ? "border-teal-600 bg-teal-50 text-teal-800" : "border-slate-300 text-slate-700 hover:bg-slate-50"}`}
+              >
+                {u.name || u.email || u.id} <span className="font-mono text-slate-400">{u.id}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {msg && <div className={`mt-3 rounded-md px-3 py-2 text-sm ${msg.ok ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700"}`}>{msg.text}</div>}
         {(data.missing.api.length > 0 || data.missing.s2s.length > 0) && (
           <div className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">

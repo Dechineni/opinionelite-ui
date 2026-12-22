@@ -5,6 +5,7 @@
 //   POST { action: "test" }            -> sign in to Cint and read the account's business units
 //   POST { action: "setup-supplier" }  -> create / update the "Cint" supplier whose exit links report to Cint
 //   POST { action: "locales" }         -> Cint locales (cached for a day)
+//   POST { action: "users" }           -> users on the Cint account (project manager ID)
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
 
@@ -91,6 +92,18 @@ export async function POST(req: Request) {
       const units = list.map((u: any) => ({ id: String(u?.id ?? u?.business_unit_id ?? ""), name: String(u?.name ?? ""), currency: u?.currency_code ?? u?.currency ?? null }));
       const found = units.some((u) => u.id === cfg.businessUnitId);
       return NextResponse.json({ ok: true, units, businessUnitFound: found }, { headers: H });
+    }
+
+    if (b?.action === "users") {
+      const r = await cintApi(prisma, cfg, "GET", `/accounts/${encodeURIComponent(cfg.accountId)}/users`);
+      if (r.status >= 400) return NextResponse.json({ ok: false, error: cintErrorText(r.body, r.status) }, { status: 200, headers: H });
+      const list: any[] = Array.isArray(r.body) ? r.body : Array.isArray(r.body?.data) ? r.body.data : Array.isArray(r.body?.users) ? r.body.users : [];
+      const users = list.map((u: any) => ({
+        id: String(u?.id ?? u?.user_id ?? ""),
+        name: [u?.first_name, u?.last_name].filter(Boolean).join(" ") || String(u?.name ?? ""),
+        email: String(u?.email ?? ""),
+      }));
+      return NextResponse.json({ ok: true, users }, { headers: H });
     }
 
     if (b?.action === "locales") {
