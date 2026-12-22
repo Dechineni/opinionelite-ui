@@ -119,13 +119,22 @@ export async function POST(req: Request) {
         return [];
       };
       const raw: any[] = pickArray(r.body);
-      const list = raw
-        .map((l: any) => ({
-          code: String(l?.code ?? l?.locale ?? l?.id ?? ""),
-          name: String(l?.name ?? l?.description ?? l?.display_name ?? l?.code ?? ""),
-          country: String(l?.country_code ?? l?.country?.code ?? l?.country ?? "").toUpperCase() || null,
-        }))
-        .filter((l) => l.code);
+      // Cint: [{ country: { code, name }, languages: [{ code, name, is_preferred }] }] -> "<lang>_<country>"
+      const list: { code: string; name: string; country: string | null }[] = [];
+      for (const l of raw) {
+        const cc = String(l?.country?.code ?? l?.country_code ?? "").toLowerCase();
+        const cname = String(l?.country?.name ?? "");
+        if (Array.isArray(l?.languages) && cc) {
+          for (const lang of l.languages) {
+            const lc = String(lang?.code ?? "").toLowerCase();
+            if (lc) list.push({ code: `${lc}_${cc}`, name: `${cname} - ${lang?.name ?? lc}`, country: cc.toUpperCase() });
+          }
+        } else {
+          const code = String(l?.code ?? l?.locale ?? "");
+          if (code) list.push({ code, name: String(l?.name ?? code), country: cc ? cc.toUpperCase() : null });
+        }
+      }
+      list.sort((a, b) => a.name.localeCompare(b.name));
       if (!list.length) {
         // unexpected shape: show a sample so it can be mapped
         return NextResponse.json({ locales: [], sample: JSON.stringify(r.body).slice(0, 600) }, { headers: H });
