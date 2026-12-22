@@ -20,6 +20,7 @@ export async function GET(req: Request) {
     const q = (searchParams.get("q") ?? "").trim();
     const activeParam = searchParams.get("active"); // "true" | "false" | null
     const mode = searchParams.get("mode"); // "lite" for dropdowns
+    const listView = searchParams.get("view") === "list";
     const apiOnly = searchParams.get("apiOnly"); // "1" to return only API-enabled clients
     const page = toInt(searchParams.get("page"), 1);
     const pageSize = clamp(toInt(searchParams.get("pageSize"), 10), 1, 100);
@@ -55,6 +56,55 @@ export async function GET(req: Request) {
     };
 
     const lite = mode === "lite";
+    // OE-PERF-05: Opt-in lightweight response for Client List only.
+    // Preserve existing full and lite API contracts.
+    if (listView && !lite) {
+      const [items, total, activeCount, inactiveCount] =
+        await Promise.all([
+          prisma.client.findMany({
+            where,
+            orderBy: [
+              { createdAt: "desc" },
+              { id: "desc" },
+            ],
+            skip: (page - 1) * pageSize,
+            take: pageSize,
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              countryCode: true,
+            },
+          }),
+
+          prisma.client.count({ where }),
+
+          prisma.client.count({
+            where: {
+              AND: [
+                base,
+                { projects: { some: {} } },
+              ],
+            },
+          }),
+
+          prisma.client.count({
+            where: {
+              AND: [
+                base,
+                { projects: { none: {} } },
+              ],
+            },
+          }),
+        ]);
+
+      return NextResponse.json({
+        items,
+        total,
+        active: activeCount,
+        inactive: inactiveCount,
+      });
+    }
 
     if (lite) {
       const [items, total] = await Promise.all([
