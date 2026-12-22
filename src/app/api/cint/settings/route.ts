@@ -111,7 +111,14 @@ export async function POST(req: Request) {
       if (cached && Date.now() - cached.at < 24 * 3600 * 1000 && cached.list?.length) return NextResponse.json({ locales: cached.list }, { headers: H });
       const r = await cintApi(prisma, cfg, "GET", "/locales");
       if (r.status >= 400) return NextResponse.json({ error: cintErrorText(r.body, r.status) }, { status: 502, headers: H });
-      const raw: any[] = Array.isArray(r.body) ? r.body : Array.isArray(r.body?.data) ? r.body.data : Array.isArray(r.body?.locales) ? r.body.locales : [];
+      // the list may sit at the top level or under a key (data / locales / items / results)
+      const pickArray = (b: any): any[] => {
+        if (Array.isArray(b)) return b;
+        if (b && typeof b === "object") for (const k of ["data", "locales", "items", "results"]) if (Array.isArray(b[k])) return b[k];
+        if (b && typeof b === "object") for (const v of Object.values(b)) if (Array.isArray(v)) return v as any[];
+        return [];
+      };
+      const raw: any[] = pickArray(r.body);
       const list = raw
         .map((l: any) => ({
           code: String(l?.code ?? l?.locale ?? l?.id ?? ""),
@@ -119,6 +126,10 @@ export async function POST(req: Request) {
           country: String(l?.country_code ?? l?.country?.code ?? l?.country ?? "").toUpperCase() || null,
         }))
         .filter((l) => l.code);
+      if (!list.length) {
+        // unexpected shape: show a sample so it can be mapped
+        return NextResponse.json({ locales: [], sample: JSON.stringify(r.body).slice(0, 600) }, { headers: H });
+      }
       await writeSetting(prisma, "cint_locales", { at: Date.now(), list });
       return NextResponse.json({ locales: list }, { headers: H });
     }
