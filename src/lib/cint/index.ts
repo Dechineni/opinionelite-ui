@@ -1,0 +1,367 @@
+// FILE: src/lib/cint/index.ts
+// Cint Exchange Demand API (buying sample from Cint): settings, access token,
+// API calls, and the respondent outcome sent back to Cint server-to-server.
+// Docs: https://developer.cint.com/demand/docs/2025-12-18/getting-started/
+//
+// Settings, the token and each project's target groups are kept in ApiSetting
+// rows (key -> JSON), so no extra tables are needed.
+
+export const CINT_API_BASE = "https://api.cint.com/v1";
+export const CINT_AUTH_URL = "https://auth.cint.com/oauth/token";
+export const CINT_S2S_BASE = "https://s2s.cint.com/fulfillment/respondents";
+export const CINT_CALLBACK = "https://samplicio.us/s/ClientCallBack.aspx";
+export const CINT_API_VERSION = "2025-12-18";
+
+export type CintConfig = {
+  clientId: string;
+  clientSecret: string;
+  accountId: string;
+  businessUnitId: string;
+  projectManagerId: string;
+  s2sApiKey: string;
+  securityClientId: string;
+  /** Opinion Elite supplier code that stands for Cint (e.g. S1050) */
+  supplierCode: string;
+  /** currency of the Cint business unit (target group CPI) */
+  currency: string;
+  /** check each RID with Cint when the respondent arrives */
+  validateOnEntry: boolean;
+};
+
+export const SECRET_FIELDS = ["clientSecret", "s2sApiKey"] as const;
+export const EMPTY_CONFIG: CintConfig = {
+  clientId: "",
+  clientSecret: "",
+  accountId: "",
+  businessUnitId: "",
+  projectManagerId: "",
+  s2sApiKey: "",
+  securityClientId: "",
+  supplierCode: "",
+  currency: "USD",
+  validateOnEntry: false,
+};
+
+const KEY_CONFIG = "cint_config";
+const KEY_TOKEN = "cint_token";
+const KEY_S2S_LOG = "cint_s2s_log";
+export const projectKey = (projectId: string) => `cint_project:${projectId}`;
+
+/* ------------------------------ ApiSetting storage ------------------------------ */
+export async function readSetting<T>(prisma: any, key: string): Promise<T | null> {
+  const row = await prisma.apiSetting.findUnique({ where: { key } }).catch(() => null);
+  if (!row) return null;
+  try {
+    return JSON.parse(row.valueJson) as T;
+  } catch {
+    return null;
+  }
+}
+export async function writeSetting(prisma: any, key: string, value: unknown): Promise<void> {
+  const valueJson = JSON.stringify(value);
+  // a plain upsert in SQL: Prisma's upsert can need a transaction (not on Neon HTTP)
+  await prisma.$executeRaw`
+    INSERT INTO "ApiSetting" ("key", "valueJson", "updatedAt") VALUES (${key}, ${valueJson}, now())
+    ON CONFLICT ("key") DO UPDATE SET "valueJson" = EXCLUDED."valueJson", "updatedAt" = now()`;
+}
+
+export async function loadCintConfig(prisma: any): Promise<CintConfig> {
+  const v = await readSetting<Partial<CintConfig>>(prisma, KEY_CONFIG);
+  return { ...EMPTY_CONFIG, ...(v || {}) };
+}
+export async function saveCintConfig(prisma: any, cfg: CintConfig): Promise<void> {
+  await writeSetting(prisma, KEY_CONFIG, cfg);
+  // credentials may have changed: drop the cached token
+  await writeSetting(prisma, KEY_TOKEN, null);
+}
+
+/** Settings without the secrets, for the settings page. */
+export function maskConfig(cfg: CintConfig) {
+  const { clientSecret, s2sApiKey, ...rest } = cfg;
+  return { ...rest, hasClientSecret: !!clientSecret, hasS2sApiKey: !!s2sApiKey };
+}
+
+/** Which settings are still missing for buying (api) and for outcomes (s2s). */
+export function missingSettings(cfg: CintConfig): { api: string[]; s2s: string[] } {
+  const api: string[] = [];
+  if (!cfg.clientId) api.push("Client ID");
+  if (!cfg.clientSecret) api.push("Client secret");
+  if (!cfg.accountId) api.push("Account ID");
+  if (!cfg.businessUnitId) api.push("Business unit ID");
+  if (!cfg.projectManagerId) api.push("Project manager ID");
+  if (!cfg.supplierCode) api.push("Cint supplier (click Set up Cint supplier)");
+  const s2s: string[] = [];
+  if (!cfg.s2sApiKey) s2s.push("S2S API key");
+  return { api, s2s };
+}
+
+/* ------------------------------ access token ------------------------------ */
+export async function cintToken(prisma: any, cfg: CintConfig, force = false): Promise<string> {
+  if (!force) {
+    const cached = await readSetting<{ token: string; expiresAt: number } | null>(prisma, KEY_TOKEN);
+    if (cached?.token && cached.expiresAt - Date.now() > 60 * 60 * 1000) return cached.token;
+  }
+  const r = await fetch(CINT_AUTH_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      client_id: cfg.clientId,
+      client_secret: cfg.clientSecret,
+      grant_type: "client_credentials",
+      audience: "https://api.luc.id",
+    }),
+  });
+  const j: any = await r.json().catch(() => ({}));
+  if (!r.ok || !j?.access_token) {
+    throw new CintError(`Cint sign-in failed (${r.status}): ${j?.error_description || j?.error || "no token"}`, r.status, j);
+  }
+  const expiresAt = Date.now() + Number(j.expires_in || 86400) * 1000;
+  await writeSetting(prisma, KEY_TOKEN, { token: j.access_token, expiresAt });
+  return j.access_token;
+}
+
+export class CintError extends Error {
+  status: number;
+  body: any;
+  constructor(message: string, status: number, body?: any) {
+    super(message);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+/** Readable message from a Cint error body ({ detail, invalid_params: [{ name, reason }] }). */
+export function cintErrorText(body: any, status: number): string {
+  if (!body || typeof body !== "object") return `Cint returned ${status}`;
+  const parts: string[] = [];
+  if (body.detail) parts.push(String(body.detail));
+  else if (body.title) parts.push(String(body.title));
+  else if (body.message) parts.push(String(body.message));
+  const ip = Array.isArray(body.invalid_params) ? body.invalid_params : [];
+  for (const p of ip.slice(0, 8)) parts.push(`${p?.name ?? p?.field ?? "?"}: ${p?.reason ?? p?.message ?? ""}`.trim());
+  return `Cint returned ${status}${parts.length ? ": " + parts.join("; ") : ""}`;
+}
+
+/** One Demand API call. Retries once with a fresh token on 401. */
+export async function cintApi(
+  prisma: any,
+  cfg: CintConfig,
+  method: string,
+  path: string,
+  opts: { body?: unknown; headers?: Record<string, string>; idempotencyKey?: string } = {}
+): Promise<{ status: number; body: any; headers: Headers }> {
+  const go = async (token: string) => {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`,
+      "Cint-API-Version": CINT_API_VERSION,
+      Accept: "application/json",
+      ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...(opts.idempotencyKey ? { "idempotency-key": opts.idempotencyKey } : {}),
+      ...(opts.headers || {}),
+    };
+    const r = await fetch(`${CINT_API_BASE}${path}`, {
+      method,
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+    const text = await r.text();
+    let body: any = null;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = text;
+    }
+    return { status: r.status, body, headers: r.headers };
+  };
+  let res = await go(await cintToken(prisma, cfg));
+  if (res.status === 401) res = await go(await cintToken(prisma, cfg, true));
+  return res;
+}
+
+/* ------------------------------ respondent outcome (S2S) ------------------------------ */
+/** Opinion Elite outcome -> Cint S2S status: Complete 5, Screenout 2, Quota full 3, Quality 4. */
+export function s2sStatusFor(outcome: string | null | undefined): number | null {
+  switch (String(outcome || "").toUpperCase()) {
+    case "COMPLETE":
+      return 5;
+    case "TERMINATE":
+      return 2;
+    case "OVER_QUOTA":
+    case "OVERQUOTA":
+    case "SURVEY_CLOSE":
+    case "CLOSE":
+      return 3;
+    case "QUALITY_TERM":
+    case "QUALITYTERM":
+    case "SECURITY_TERM":
+      return 4;
+    default:
+      return null;
+  }
+}
+
+/** Status from the return link ("s=complete" etc.) -> outcome name. */
+export function outcomeFromParam(s: string | null | undefined): string | null {
+  const v = String(s || "").trim().toLowerCase();
+  if (v === "complete" || v === "c") return "COMPLETE";
+  if (v === "terminate" || v === "t") return "TERMINATE";
+  if (v === "overquota" || v === "oq") return "OVER_QUOTA";
+  if (v === "quality" || v === "qt") return "QUALITY_TERM";
+  if (v === "close" || v === "closed") return "SURVEY_CLOSE";
+  return null;
+}
+
+/**
+ * Outcome to report: what Opinion Elite recorded for the respondent wins. Without a
+ * recorded outcome the link's status is used, except Complete (never trusted from a link).
+ */
+export function outcomeToReport(recorded: string | null | undefined, fromLink: string | null): string | null {
+  if (recorded) return recorded;
+  if (fromLink && fromLink !== "COMPLETE") return fromLink;
+  return null;
+}
+
+export async function s2sTransition(cfg: CintConfig, rid: string, status: number): Promise<{ ok: boolean; status: number; text: string }> {
+  const r = await fetch(`${CINT_S2S_BASE}/transition`, {
+    method: "POST",
+    headers: { Authorization: cfg.s2sApiKey, "Content-Type": "application/json" },
+    body: JSON.stringify({ id: rid, status }),
+  });
+  const text = (await r.text().catch(() => "")).slice(0, 300);
+  // 422 includes "already in that status": treat as done
+  return { ok: r.ok || r.status === 422, status: r.status, text };
+}
+
+export async function s2sValidate(cfg: CintConfig, rid: string): Promise<{ ok: boolean; status: number; cintStatus: number | null }> {
+  const r = await fetch(`${CINT_S2S_BASE}/${encodeURIComponent(rid)}`, {
+    method: "GET",
+    headers: { Authorization: cfg.s2sApiKey },
+  });
+  const j: any = await r.json().catch(() => null);
+  const cintStatus = j && typeof j.status === "number" ? j.status : null;
+  return { ok: r.ok && cintStatus === 1, status: r.status, cintStatus };
+}
+
+/** Exit links of the Cint supplier: our return endpoint, which reports to Cint and sends the respondent back. */
+export function cintExitLinks(origin: string) {
+  const u = (s: string) => `${origin.replace(/\/+$/, "")}/api/cint/return?s=${s}&rid=[identifier]`;
+  return {
+    completeUrl: u("complete"),
+    terminateUrl: u("terminate"),
+    overQuotaUrl: u("overquota"),
+    qualityTermUrl: u("quality"),
+    surveyCloseUrl: u("close"),
+  };
+}
+
+export function cintCallbackUrl(rid: string): string {
+  return `${CINT_CALLBACK}?RID=${encodeURIComponent(rid)}`;
+}
+
+/** Keep the last 300 outcome reports for the settings page. */
+export async function logS2s(
+  prisma: any,
+  e: { rid: string; outcome: string | null; s2s: number | null; httpStatus: number | null; ok: boolean; note?: string }
+): Promise<void> {
+  try {
+    const cur = (await readSetting<any[]>(prisma, KEY_S2S_LOG)) || [];
+    cur.unshift({ ...e, at: new Date().toISOString() });
+    await writeSetting(prisma, KEY_S2S_LOG, cur.slice(0, 300));
+  } catch {
+    /* log only */
+  }
+}
+export async function readS2sLog(prisma: any): Promise<any[]> {
+  return (await readSetting<any[]>(prisma, KEY_S2S_LOG)) || [];
+}
+
+/* ------------------------------ target groups ------------------------------ */
+export type CintGroup = {
+  id: string; // Cint target group id
+  name: string;
+  locale: string;
+  countryCode: string | null;
+  completesGoal: number;
+  cpi: number;
+  currency: string;
+  loi: number;
+  ir: number; // percent 1-100
+  startAt: string;
+  endAt: string;
+  status: "DRAFT" | "LAUNCHING" | "LIVE" | "PAUSED" | "COMPLETED" | "FAILED";
+  launchJobId?: string | null;
+  fieldingRunId?: string | null;
+  lastError?: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+export type CintProjectState = { cintProjectId: string | null; groups: CintGroup[] };
+
+export async function loadProjectState(prisma: any, projectId: string): Promise<CintProjectState> {
+  return (await readSetting<CintProjectState>(prisma, projectKey(projectId))) || { cintProjectId: null, groups: [] };
+}
+export async function saveProjectState(prisma: any, projectId: string, s: CintProjectState): Promise<void> {
+  await writeSetting(prisma, projectKey(projectId), s);
+}
+
+/** Opinion Elite entry link for Cint respondents, with Cint's RID placeholder. */
+export function cintLiveUrl(origin: string, projectCode: string, supplierCode: string, test = false): string {
+  const u =
+    `${origin.replace(/\/+$/, "")}/Survey?projectId=${encodeURIComponent(projectCode)}` +
+    `&supplierId=${encodeURIComponent(supplierCode)}&id=[%RID%]`;
+  return test ? `${u}&test=1` : u;
+}
+
+/** Body for creating a draft target group. */
+export function targetGroupBody(
+  cfg: CintConfig,
+  g: { name: string; locale: string; completesGoal: number; cpi: number; currency: string; loi: number; ir: number; startAt: string; endAt: string },
+  liveUrl: string,
+  testUrl: string
+) {
+  return {
+    name: g.name.slice(0, 128),
+    business_unit_id: cfg.businessUnitId,
+    project_manager_id: cfg.projectManagerId,
+    study_type_code: "adhoc",
+    industry_code: "other",
+    cost_per_interview: { value: g.cpi.toFixed(2), currency_code: g.currency },
+    collects_pii: false,
+    expected_length_of_interview_minutes: g.loi,
+    expected_incidence_rate: Math.min(1, Math.max(0.01, g.ir / 100)),
+    fielding_specification: { start_at: g.startAt, end_at: g.endAt },
+    live_url: liveUrl,
+    test_url: testUrl,
+    locale: g.locale,
+    completes_goal: g.completesGoal,
+    ...(cfg.securityClientId ? { client_id: cfg.securityClientId } : {}),
+  };
+}
+
+/** Body for a feasibility estimate. */
+export function feasibilityBody(
+  cfg: CintConfig,
+  g: { locale: string; completesGoal: number; loi: number; ir: number; startAt: string; endAt: string; cpi?: number | null; currency: string }
+) {
+  return {
+    business_unit_id: cfg.businessUnitId,
+    locale: g.locale,
+    collects_pii: false,
+    expected_incidence_rate: Math.min(1, Math.max(0.01, g.ir / 100)),
+    expected_length_of_interview_minutes: g.loi,
+    completes_goal: g.completesGoal,
+    fielding_specification: { start_at: g.startAt, end_at: g.endAt },
+    step_days: 0,
+    ...(g.cpi ? { cost_per_interview: { value: g.cpi.toFixed(2), currency_code: g.currency } } : {}),
+  };
+}
+
+/** A money object from Cint ({ value, currency_code, currency_scale? }) as text. */
+export function moneyText(m: any): string | null {
+  if (!m || m.value == null) return null;
+  let v = Number(m.value);
+  if (m.currency_scale != null && Number.isFinite(Number(m.currency_scale)) && Number.isInteger(v) && Number(m.currency_scale) > 0 && !String(m.value).includes(".")) {
+    v = v / Math.pow(10, Number(m.currency_scale));
+  }
+  return `${Number.isFinite(v) ? v.toFixed(2) : m.value} ${m.currency_code || ""}`.trim();
+}

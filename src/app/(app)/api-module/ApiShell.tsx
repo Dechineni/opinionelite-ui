@@ -13,6 +13,7 @@ export const API_TABS = [
   { key: "recon", label: "Reconciliation" },
   { key: "reports", label: "API reports" },
   { key: "vendors", label: "Vendor API" },
+  { key: "cint", label: "Cint" },
 ] as const;
 
 export type ApiTabKey = (typeof API_TABS)[number]["key"];
