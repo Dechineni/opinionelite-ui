@@ -126,7 +126,7 @@ export default function CintPanel({ projectId }: { projectId: string }) {
   // feasibility works with just the sign-in; creating needs everything
   const notReady = data.missing.api.some((m) => !/project manager|supplier/i.test(m));
   const cantCreate = data.missing.api.length > 0;
-  const formBody = { ...f, completesGoal: Number(f.completesGoal), cpi: Number(f.cpi), loi: Number(f.loi), ir: Number(f.ir), endAt: f.endAt ? `${f.endAt}T23:00:00.000Z` : null };
+  const formBody = { ...f, completesGoal: Number(f.completesGoal), loi: Number(f.loi), ir: Number(f.ir), endAt: f.endAt ? `${f.endAt}T23:00:00.000Z` : null };
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -265,7 +265,6 @@ export default function CintPanel({ projectId }: { projectId: string }) {
                 {(
                   [
                     ["completesGoal", "Completes"],
-                    ["cpi", `CPI (${data.currency})`],
                     ["loi", "LOI (min)"],
                     ["ir", "IR (%)"],
                   ] as const
@@ -282,6 +281,15 @@ export default function CintPanel({ projectId }: { projectId: string }) {
                     />
                   </label>
                 ))}
+                <div className="block text-xs">
+                  <span className="text-slate-500">CPI ({data.currency})</span>
+                  <div
+                    className="mt-1 w-full rounded border border-slate-200 bg-slate-50 px-2 py-1.5 text-slate-700"
+                    title="Cint is paid the project's Supplier CPI (Project Detail). Change it there."
+                  >
+                    {data.defaults.cpi != null ? `${data.defaults.cpi.toFixed(2)} (Supplier CPI)` : "Set Supplier CPI"}
+                  </div>
+                </div>
                 <label className="block text-xs">
                   <span className="text-slate-500">Field until</span>
                   <input type="date" className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5" value={f.endAt} onChange={(e) => setF((x) => ({ ...x, endAt: e.target.value }))} />
@@ -300,7 +308,7 @@ export default function CintPanel({ projectId }: { projectId: string }) {
                   {busy === "feasibility" ? "Checking…" : "Check feasibility & price"}
                 </button>
                 <button
-                  disabled={!!busy || cantCreate || !f.locale || !(Number(f.cpi) > 0)}
+                  disabled={!!busy || cantCreate || !f.locale || !(Number(data.defaults.cpi) > 0)}
                   title={cantCreate ? `Missing in API → Cint: ${data.missing.api.join(", ")}` : undefined}
                   onClick={() =>
                     act("create", { action: "create", ...formBody }, (j) => `Draft target group created on Cint (${j.group?.id}). Check it, then click Launch.`)

@@ -42,8 +42,38 @@ export default function VendorApiToggle({
     }
   }
 
+  /** API partners we buy from (Cint): launch on every study country / close everything. */
+  async function partners(next: boolean): Promise<string> {
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/cint`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: next ? "launch-all" : "close-all" }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (j?.notSetUp) return "Cint: not set up";
+      if (!res.ok && !j?.results) return `Cint: ${j?.error || "failed"}`;
+      const rs: { country: string | null; status: string; error?: string }[] = Array.isArray(j?.results) ? j.results : [];
+      if (!rs.length) return next ? `Cint: ${j?.error || "nothing to launch"}` : "Cint: nothing live";
+      return (
+        "Cint: " +
+        rs.map((r) => `${r.country || "?"} ${r.status.toLowerCase()}${r.error ? ` (${r.error})` : ""}`).join(", ")
+      );
+    } catch (e: any) {
+      return `Cint: ${e?.message || e}`;
+    }
+  }
+
   async function toggle() {
     const next = !enabled;
+    if (
+      !window.confirm(
+        next
+          ? "Send this project to all API partners? It is shared with API vendors and launched on Cint (paid at the project's Supplier CPI)."
+          : "Stop sending this project to API partners? It is removed from API vendors' lists and closed on Cint."
+      )
+    )
+      return;
     setBusy(true);
     setNote(null);
     try {
@@ -55,11 +85,11 @@ export default function VendorApiToggle({
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j?.error || "Update failed");
       setEnabled(next);
-      setNote(
-        next
-          ? `Shared with ${j.vendors} API vendor${j.vendors === 1 ? "" : "s"}`
-          : "Removed from API vendors' lists"
-      );
+      const vendorsNote = next
+        ? `Shared with ${j.vendors} API vendor${j.vendors === 1 ? "" : "s"}`
+        : "Removed from API vendors' lists";
+      setNote(vendorsNote + " · launching on Cint…");
+      setNote(`${vendorsNote} · ${await partners(next)}`);
     } catch (e: any) {
       setNote(String(e?.message || e));
     } finally {
@@ -71,7 +101,7 @@ export default function VendorApiToggle({
     <div className="mb-3 flex flex-wrap items-center justify-end gap-2 text-sm">
       {note ? <span className="text-slate-500">{note}</span> : null}
       <label className="flex items-center gap-1 text-slate-700" title="Fixed CPI for API vendors on this project. Blank = each vendor's % of the client CPI.">
-        <span className="font-medium">Vendor CPI</span>
+        <span className="font-medium" title="For API vendors such as Eureka. Cint is paid the Supplier CPI.">Vendor CPI</span>
         <span className="text-slate-500">US$</span>
         <input
           type="number"
@@ -91,7 +121,7 @@ export default function VendorApiToggle({
       ) : null}
       {!isApiProject ? (
         <>
-          <span className="ml-2 font-medium text-slate-700">Send to API vendors</span>
+          <span className="ml-2 font-medium text-slate-700" title="API vendors (e.g. Eureka) and API partners we buy from (Cint)">Send to API</span>
           <button
             type="button"
             role="switch"

@@ -49,3 +49,20 @@ describe("Cint hashed redirect", () => {
     expect(await cintReturnUrl({ ...EMPTY_CONFIG } as any, "R1", 20)).toBe("https://samplicio.us/s/ClientCallBack.aspx?RIS=20&RID=R1");
   });
 });
+
+import { parseLocales, pickLocale } from "./index";
+describe("Cint locales", () => {
+  it("parses and picks", () => {
+    const list = parseLocales({ locales: [
+      { country: { code: "in", name: "India" }, languages: [{ code: "hin", name: "Hindi" }, { code: "eng", name: "English" }] },
+      { country: { code: "br", name: "Brazil" }, languages: [{ code: "por", name: "Portuguese" }] },
+      { country: { code: "gb", name: "United Kingdom" }, languages: [{ code: "eng", name: "English" }] },
+    ] });
+    expect(list.length).toBe(4);
+    expect(pickLocale(list, "IN", "hin")).toBe("hin_in");
+    expect(pickLocale(list, "IN", "spa")).toBe("eng_in");
+    expect(pickLocale(list, "BR", "eng")).toBe("por_br");
+    expect(pickLocale(list, "UK", "eng")).toBe("eng_gb");
+    expect(pickLocale(list, "XX", "eng") === null).toBe(true);
+  });
+});

@@ -18,14 +18,13 @@ import {
   SECRET_FIELDS,
   cintApi,
   cintExitLinks,
+  cintLocales,
   cintErrorText,
   loadCintConfig,
   maskConfig,
   missingSettings,
   readS2sLog,
-  readSetting,
   saveCintConfig,
-  writeSetting,
   type CintConfig,
 } from "@/lib/cint";
 
@@ -107,40 +106,7 @@ export async function POST(req: Request) {
     }
 
     if (b?.action === "locales") {
-      const cached = await readSetting<{ at: number; list: any[] }>(prisma, "cint_locales");
-      if (cached && Date.now() - cached.at < 24 * 3600 * 1000 && cached.list?.length) return NextResponse.json({ locales: cached.list }, { headers: H });
-      const r = await cintApi(prisma, cfg, "GET", "/locales");
-      if (r.status >= 400) return NextResponse.json({ error: cintErrorText(r.body, r.status) }, { status: 502, headers: H });
-      // the list may sit at the top level or under a key (data / locales / items / results)
-      const pickArray = (b: any): any[] => {
-        if (Array.isArray(b)) return b;
-        if (b && typeof b === "object") for (const k of ["data", "locales", "items", "results"]) if (Array.isArray(b[k])) return b[k];
-        if (b && typeof b === "object") for (const v of Object.values(b)) if (Array.isArray(v)) return v as any[];
-        return [];
-      };
-      const raw: any[] = pickArray(r.body);
-      // Cint: [{ country: { code, name }, languages: [{ code, name, is_preferred }] }] -> "<lang>_<country>"
-      const list: { code: string; name: string; country: string | null }[] = [];
-      for (const l of raw) {
-        const cc = String(l?.country?.code ?? l?.country_code ?? "").toLowerCase();
-        const cname = String(l?.country?.name ?? "");
-        if (Array.isArray(l?.languages) && cc) {
-          for (const lang of l.languages) {
-            const lc = String(lang?.code ?? "").toLowerCase();
-            if (lc) list.push({ code: `${lc}_${cc}`, name: `${cname} - ${lang?.name ?? lc}`, country: cc.toUpperCase() });
-          }
-        } else {
-          const code = String(l?.code ?? l?.locale ?? "");
-          if (code) list.push({ code, name: String(l?.name ?? code), country: cc ? cc.toUpperCase() : null });
-        }
-      }
-      list.sort((a, b) => a.name.localeCompare(b.name));
-      if (!list.length) {
-        // unexpected shape: show a sample so it can be mapped
-        return NextResponse.json({ locales: [], sample: JSON.stringify(r.body).slice(0, 600) }, { headers: H });
-      }
-      await writeSetting(prisma, "cint_locales", { at: Date.now(), list });
-      return NextResponse.json({ locales: list }, { headers: H });
+      return NextResponse.json({ locales: await cintLocales(prisma, cfg) }, { headers: H });
     }
 
     if (b?.action === "setup-supplier") {

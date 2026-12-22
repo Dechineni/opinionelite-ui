@@ -117,7 +117,7 @@ export default function SupplierMappedSummary({
               ? data
               : [];
 
-        setRows(
+        const mapped: (SupplierRow & { apiPartner: boolean })[] =
           items.map((item: any) => {
             const supplierCode =
               String(
@@ -138,6 +138,7 @@ export default function SupplierMappedSummary({
             return {
               supplierCode,
               supplierName,
+              apiPartner: !!item?.apiPartner,
 
               entrants: toNumber(
                 item?.entrants
@@ -188,8 +189,33 @@ export default function SupplierMappedSummary({
                 item?.verisoulFail
               ),
             };
-          })
-        );
+          });
+
+        /*
+         * API partners we buy sample from (e.g. Cint) are shown
+         * together as one "API" row. Vendor-API vendors (Eureka)
+         * keep their own rows.
+         */
+        const partners = mapped.filter((r) => r.apiPartner);
+        const others: SupplierRow[] = mapped
+          .filter((r) => !r.apiPartner)
+          .map(({ apiPartner: _p, ...r }) => r);
+
+        if (partners.length) {
+          const api: SupplierRow = {
+            ...emptyTotals,
+            supplierCode: "API",
+            supplierName: `API (${partners.map((p) => p.supplierName || p.supplierCode).join(", ")})`,
+          };
+          for (const p of partners) {
+            for (const k of Object.keys(emptyTotals) as (keyof SupplierTotals)[]) {
+              api[k] += p[k];
+            }
+          }
+          others.push(api);
+        }
+
+        setRows(others);
       })
       .catch((error) => {
         console.error(

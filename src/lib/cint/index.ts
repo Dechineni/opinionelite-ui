@@ -109,6 +109,12 @@ export function missingSettings(cfg: CintConfig): { api: string[]; s2s: string[]
   return { api, s2s };
 }
 
+/** Supplier codes of the API partners we buy sample from (Cint today). */
+export async function apiPartnerSupplierCodes(prisma: any): Promise<Set<string>> {
+  const cfg = await loadCintConfig(prisma);
+  return new Set([cfg.supplierCode].filter(Boolean));
+}
+
 /* ------------------------------ access token ------------------------------ */
 export async function cintToken(prisma: any, cfg: CintConfig, force = false): Promise<string> {
   if (!force) {
@@ -415,6 +421,57 @@ export function feasibilityBody(
     step_days: 0,
     ...(g.cpi ? { cost_per_interview: { value: g.cpi.toFixed(2), currency_code: g.currency } } : {}),
   };
+}
+
+/* ------------------------------ locales ------------------------------ */
+export type CintLocale = { code: string; name: string; country: string | null };
+
+/** Cint locales ("<lang>_<country>"), cached for a day. */
+export async function cintLocales(prisma: any, cfg: CintConfig): Promise<CintLocale[]> {
+  const cached = await readSetting<{ at: number; list: CintLocale[] }>(prisma, "cint_locales");
+  if (cached && Date.now() - cached.at < 24 * 3600 * 1000 && cached.list?.length) return cached.list;
+  const r = await cintApi(prisma, cfg, "GET", "/locales");
+  if (r.status >= 400) throw new CintError(cintErrorText(r.body, r.status), r.status, r.body);
+  const list = parseLocales(r.body);
+  if (list.length) await writeSetting(prisma, "cint_locales", { at: Date.now(), list });
+  return list;
+}
+
+/** Cint: { locales: [{ country: { code, name }, languages: [{ code, name }] }] } -> flat list. */
+export function parseLocales(body: any): CintLocale[] {
+  let raw: any[] = [];
+  if (Array.isArray(body)) raw = body;
+  else if (body && typeof body === "object") {
+    for (const k of ["locales", "data", "items", "results"]) if (Array.isArray(body[k])) { raw = body[k]; break; }
+  }
+  const list: CintLocale[] = [];
+  for (const l of raw) {
+    const cc = String(l?.country?.code ?? l?.country_code ?? "").toLowerCase();
+    const cname = String(l?.country?.name ?? "");
+    if (Array.isArray(l?.languages) && cc) {
+      for (const lang of l.languages) {
+        const lc = String(lang?.code ?? "").toLowerCase();
+        if (lc) list.push({ code: `${lc}_${cc}`, name: `${cname} - ${lang?.name ?? lc}`, country: cc.toUpperCase() });
+      }
+    } else {
+      const code = String(l?.code ?? l?.locale ?? "");
+      if (code) list.push({ code, name: String(l?.name ?? code), country: cc ? cc.toUpperCase() : null });
+    }
+  }
+  return list.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Locale for a country in the project's language (3-letter, e.g. "eng"), else English, else the first. */
+export function pickLocale(list: CintLocale[], countryCode: string, languageCode?: string | null): string | null {
+  const cc = String(countryCode || "").toLowerCase() === "uk" ? "gb" : String(countryCode || "").toLowerCase();
+  const inCountry = list.filter((l) => l.code.toLowerCase().endsWith(`_${cc}`));
+  if (!inCountry.length) return null;
+  const lang = String(languageCode || "").toLowerCase().slice(0, 3);
+  return (
+    inCountry.find((l) => lang && l.code.toLowerCase().startsWith(`${lang}_`))?.code ||
+    inCountry.find((l) => l.code.toLowerCase().startsWith("eng_"))?.code ||
+    inCountry[0].code
+  );
 }
 
 /** A money object from Cint ({ value, currency_code, currency_scale? }) as text. */

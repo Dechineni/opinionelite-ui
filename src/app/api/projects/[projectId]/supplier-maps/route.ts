@@ -8,6 +8,7 @@ import { z } from "zod";
 import { isDrakoSupplier } from "@/lib/drako/server";
 import { getDrakoBaseUrl } from "@/lib/drako/url-config";
 import { usesRecid } from "@/lib/recontact-links";
+import { apiPartnerSupplierCodes } from "@/lib/cint";
 
 /* ----------------------------- helpers ----------------------------- */
 
@@ -485,6 +486,9 @@ export async function GET(
     );
   }
 
+  // API partners (e.g. Cint) are shown together as one "API" row (vendor-API vendors like Eureka are not)
+  const apiPartners = await apiPartnerSupplierCodes(prisma).catch(() => new Set<string>());
+
   const items = maps.map((mapping) => {
     const supplierCode =
       mapping.supplier?.code ?? "";
@@ -519,6 +523,7 @@ export async function GET(
       supplierName:
         mapping.supplier?.name ?? "",
       isDrako: isDrakoSupplier(supplierCode),
+      apiPartner: apiPartners.has(supplierCode),
       drakoCampaignUrl,
       supplierCountry:
         mapping.supplier?.countryCode ?? "",
