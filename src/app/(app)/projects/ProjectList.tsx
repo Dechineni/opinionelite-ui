@@ -51,6 +51,7 @@ type ApiResp = {
 
 export default function ProjectList() {
   const [q, setQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
   const [status, setStatus] = useState<ProjectStatus | "ALL">("ALL");
   const [page, setPage] = useState(1);
   const pageSize = 100;
@@ -68,28 +69,72 @@ export default function ProjectList() {
   });
   const [loading, setLoading] = useState(false);
 
+  const [error, setError] = useState<string | null>(null);
+
   useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQ(q);
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [q]);
+
+  useEffect(() => {
+    if (q !== debouncedQ) {
+      return;
+    }
+
     const ctrl = new AbortController();
-    setLoading(true);
-    const url =
-      `/api/projects?q=${encodeURIComponent(q)}&page=${page}&pageSize=${pageSize}` +
-      (status === "ALL" ? "" : `&status=${status}`);
 
-    fetch(url, { signal: ctrl.signal })
-      .then((r) => r.json())
-      .then((d: ApiResp) => {
-        setRows(d.items || []);
-        setTotal(d.total || 0);
-        setCounts(d.statusCounts || counts);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    const loadProjects = async () => {
+      setLoading(true);
+      setError(null);
 
+      try {
+        const url =
+          `/api/projects?q=${encodeURIComponent(debouncedQ)}` +
+          `&page=${page}&pageSize=${pageSize}` +
+          (status === "ALL" ? "" : `&status=${status}`);
 
+        const response = await fetch(url, {
+          signal: ctrl.signal,
+        });
 
-    return () => ctrl.abort();
+        if (!response.ok) {
+          throw new Error(
+            `Failed to load projects: ${response.status}`
+          );
+        }
+
+        const data: ApiResp = await response.json();
+
+        if (ctrl.signal.aborted) return;
+
+        setRows(data.items ?? []);
+        setTotal(data.total ?? 0);
+
+        if (data.statusCounts) {
+          setCounts(data.statusCounts);
+        }
+      } catch (err) {
+        if (ctrl.signal.aborted) return;
+
+        console.error("Project List fetch failed:", err);
+        setError("Unable to load projects. Please try again.");
+      } finally {
+        if (!ctrl.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void loadProjects();
+
+    return () => {
+      ctrl.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, page, status]);
+  }, [q, debouncedQ, page, status]);
 
   const pill = (label: string, value: number | undefined, active = false) => (
     <button
@@ -108,6 +153,7 @@ export default function ProjectList() {
     </button>
   );
 
+  const isLoading = loading || q !== debouncedQ;
   const COLS = 14; // total columns rendered
 
   return (
@@ -156,14 +202,24 @@ export default function ProjectList() {
               </tr>
             </thead>
             <tbody>
-              {loading && (
+              {isLoading && (
                 <tr>
                   <td colSpan={COLS} className="px-4 py-8 text-center text-slate-500">
                     Loading…
                   </td>
                 </tr>
               )}
-              {!loading &&
+              {!isLoading && error && (
+                <tr>
+                  <td
+                    colSpan={COLS}
+                    className="px-4 py-8 text-center text-red-600"
+                  >
+                    {error}
+                  </td>
+                </tr>
+              )}
+              {!isLoading && !error &&
                 rows.map((r, i) => (
                   <tr key={r.id} className={i % 2 ?"bg-slate-50": "bg-white"}>
                     <td className="px-4 py-3">{(page - 1) * pageSize + i + 1}</td>
@@ -190,7 +246,7 @@ export default function ProjectList() {
                     <td className="px-4 py-3 text-right">{r.projectCpi}</td>
                   </tr>
                 ))}
-              {!loading && rows.length === 0 && (
+              {!isLoading && !error && rows.length === 0 && (
                 <tr>
                   <td colSpan={COLS} className="px-4 py-10 text-center text-slate-500">
                     No projects found.

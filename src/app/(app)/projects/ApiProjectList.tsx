@@ -77,6 +77,8 @@ export default function ApiProjectList({
 } = {}) {
   const [q, setQ] = useState("");
 
+  const [debouncedQ, setDebouncedQ] = useState("");
+
   const [status, setStatus] = useState<
     ProjectStatus | "ALL"
   >("ALL");
@@ -95,63 +97,75 @@ export default function ApiProjectList({
 
   const [loading, setLoading] = useState(false);
 
+  const [error, setError] = useState<string | null>(null);
+
   useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQ(q);
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [q]);
+
+  useEffect(() => {
+    if (q !== debouncedQ) {
+      return;
+    }
+
     const controller = new AbortController();
 
-    setLoading(true);
+    const loadApiProjects = async () => {
+      setLoading(true);
+      setError(null);
 
-    const url =
-      `/api/api-projects?q=${encodeURIComponent(
-        q
-      )}&page=${page}&pageSize=${pageSize}` +
-      (status === "ALL"
-        ? ""
-        : `&status=${status}`) +
-      (clientId ? `&clientId=${encodeURIComponent(clientId)}` : "") +
-      (countryCode ? `&countryCode=${encodeURIComponent(countryCode)}` : "");
+      try {
+        const url =
+          `/api/api-projects?q=${encodeURIComponent(debouncedQ)}` +
+          `&page=${page}&pageSize=${pageSize}` +
+          (status === "ALL" ? "" : `&status=${status}`) +
+          (clientId ? `&clientId=${encodeURIComponent(clientId)}` : "") +
+          (countryCode
+            ? `&countryCode=${encodeURIComponent(countryCode)}`
+            : "");
 
-    fetch(url, {
-      signal: controller.signal,
-      cache: "no-store",
-    })
-      .then(async (response) => {
+        const response = await fetch(url, {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+
         if (!response.ok) {
           throw new Error(
             `Failed to load API projects: ${response.status}`
           );
         }
 
-        return response.json();
-      })
-      .then((data: ApiResp) => {
-        setRows(data.items || []);
-        setTotal(data.total || 0);
+        const data: ApiResp = await response.json();
 
-        setCounts(
-          data.statusCounts || emptyStatusCounts
-        );
-      })
-      .catch((error) => {
-        if (error?.name !== "AbortError") {
-          console.error(
-            "Failed to load API projects:",
-            error
-          );
+        if (controller.signal.aborted) return;
 
-          setRows([]);
-          setTotal(0);
-        }
-      })
-      .finally(() => {
+        setRows(data.items ?? []);
+        setTotal(data.total ?? 0);
+        setCounts(data.statusCounts ?? emptyStatusCounts);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+
+        console.error("Failed to load API projects:", err);
+        setError("Unable to load API projects. Please try again.");
+        setRows([]);
+        setTotal(0);
+      } finally {
         if (!controller.signal.aborted) {
           setLoading(false);
         }
-      });
+      }
+    };
+
+    void loadApiProjects();
 
     return () => {
       controller.abort();
     };
-  }, [q, page, status, clientId, countryCode]);
+  }, [q, debouncedQ, page, status, clientId, countryCode]);
 
   const pill = (
     label: string,
@@ -200,6 +214,8 @@ export default function ApiProjectList({
    * D
    * CPI
    */
+
+  const isLoading = loading || q !== debouncedQ;
   const COLS = 17;
 
   const totalPages = Math.max(
@@ -343,7 +359,7 @@ export default function ApiProjectList({
             </thead>
 
             <tbody>
-              {loading && (
+              {isLoading && (
                 <tr>
                   <td
                     colSpan={COLS}
@@ -354,7 +370,18 @@ export default function ApiProjectList({
                 </tr>
               )}
 
-              {!loading &&
+              {!isLoading && error && (
+                <tr>
+                  <td
+                    colSpan={COLS}
+                    className="px-4 py-8 text-center text-red-600"
+                  >
+                    {error}
+                  </td>
+                </tr>
+              )}
+
+              {!isLoading && !error &&
                 rows.map((row, index) => (
                   <tr
                     key={row.id}
@@ -454,7 +481,7 @@ export default function ApiProjectList({
                   </tr>
                 ))}
 
-              {!loading &&
+              {!isLoading && !error &&
                 rows.length === 0 && (
                   <tr>
                     <td
