@@ -4,7 +4,7 @@ export const preferredRegion = "auto";
 
 import { NextResponse } from "next/server";
 import { getPrisma } from "@/lib/prisma";
-import { pipedAge, pipedGender, readPiped } from "@/lib/piping";
+import { pipedAge, pipedGender, pipedParams, readPiped } from "@/lib/piping";
 import { birthDateForAge } from "@/lib/api-module/router";
 import { validateDrakoAccess, requiresDrakoProtection } from "@/lib/drako/validation";
 
@@ -65,7 +65,7 @@ export async function GET(
   const recid = (url.searchParams.get("recid") || "").trim();
 
   // birthDate/gender, or the vendor's piped p_AGE / p_GENDER (direct links to client API studies)
-  const piped = readPiped(url.searchParams);
+  const piped = readPiped(pipedParams(url.searchParams));
   const pipedAgeValue = pipedAge(piped.get("AGE") || "");
   const birthDateFromQuery =
     (url.searchParams.get("birthDate") || "").trim() || (pipedAgeValue != null ? birthDateForAge(pipedAgeValue) : "");
@@ -147,9 +147,8 @@ export async function GET(
     }
 
     // profile answers passed on the entry link (p_<questionKey>=answer)
-    for (const [k, v] of url.searchParams.entries()) {
-      if (k.toLowerCase().startsWith("p_")) prescreenUrl.searchParams.append(k, v);
-    }
+    // (plain age / gender / zip / birthDate parameters go on as p_AGE / p_GENDER / p_ZIP)
+    for (const [k, v] of pipedParams(url.searchParams)) prescreenUrl.searchParams.append(k, v);
 
     return NextResponse.redirect(prescreenUrl.toString(), 302);
   }

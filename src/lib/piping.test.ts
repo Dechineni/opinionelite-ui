@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchChoice, matchChoices, pipedAge, pipedGender, pipedParams, readPiped } from "./piping";
+import { ageFromBirthDate, matchChoice, matchChoices, matchPipedChoice, pipedAge, pipedFor, pipedGender, pipedParams, readPiped } from "./piping";
 
 const gender = [
   { code: "2000246", label: "Female" },
@@ -48,5 +48,28 @@ describe("gender on the entry link (direct links to client API studies)", () => 
     expect(pipedGender("Hombre")).toBe("Male");
     expect(pipedGender("other")).toBe("");
     expect(pipedGender("")).toBe("");
+  });
+});
+
+describe("Eureka-style age / gender on the entry link", () => {
+  const ageOpts = ["Under 18", "18-24", "25-34", "35-44", "45-54", "55-64", "65+"].map((l) => ({ code: l, label: l }));
+  const genderOpts = ["Male", "Female"].map((l) => ({ code: l, label: l }));
+  it("p_AGE=34 answers STANDARD_AGE with the 25-34 bracket", () => {
+    const given = readPiped(new URLSearchParams("p_AGE=34&p_GENDER=1"));
+    const raw = pipedFor(given, { title: "STANDARD_AGE", question: "What is your age?" })!;
+    expect(matchPipedChoice(ageOpts, raw, { title: "STANDARD_AGE" })).toBe("25-34");
+    const g = pipedFor(given, { title: "STANDARD_GENDER", question: "What is your gender?" })!;
+    expect(matchPipedChoice(genderOpts, g, { title: "STANDARD_GENDER" })).toBe("Male");
+  });
+  it("plain age / gender / zip parameters are carried as p_ ones", () => {
+    const out = pipedParams(new URLSearchParams("id=1&age=67&gender=female&zip=10001"));
+    expect(JSON.stringify(out)).toBe('[["p_AGE","67"],["p_GENDER","female"],["p_ZIP","10001"]]');
+    const given = readPiped(out);
+    expect(matchPipedChoice(ageOpts, pipedFor(given, { title: "STANDARD_AGE" })!, { title: "STANDARD_AGE" })).toBe("65+");
+    expect(matchPipedChoice(genderOpts, pipedFor(given, { title: "STANDARD_GENDER" })!, { title: "STANDARD_GENDER" })).toBe("Female");
+    expect(pipedFor(given, { title: "STANDARD_ZIPCODE", textType: "ZIPCODE" })).toBe("10001");
+  });
+  it("a birth date becomes an age", () => {
+    expect(ageFromBirthDate("1990-06-15", new Date("2026-12-23T00:00:00Z"))).toBe(36);
   });
 });

@@ -3,8 +3,7 @@ export const runtime = "edge";
 
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { matchChoice, matchChoices, readPiped } from "@/lib/piping";
-import { questionKey } from "@/lib/vendor-api/targeting";
+import { matchChoices, matchPipedChoice, pipedFor, readPiped } from "@/lib/piping";
 import { postalCodeError } from "@/lib/postal-code";
 
 export const dynamic = "force-dynamic";
@@ -90,7 +89,7 @@ function PrescreenInner() {
           const done = new Set<string>();
           if (given.size > 0) {
             for (const q of items) {
-              const raw = given.get(questionKey(q.title)) ?? given.get(questionKey(q.question));
+              const raw = pipedFor(given, q);
               if (!raw || q.grid) continue;
               const opts = (q.options || []).map((o) => ({ code: o.value || o.label, label: o.label }));
               if (q.controlType === "TEXT") {
@@ -103,7 +102,7 @@ function PrescreenInner() {
                 const codes = matchChoices(opts, raw);
                 if (codes) prefill[q.id] = codes;
               } else {
-                const code = matchChoice(opts, raw);
+                const code = matchPipedChoice(opts, raw, q);
                 if (code != null) prefill[q.id] = code;
               }
               if (prefill[q.id] != null) done.add(q.id);

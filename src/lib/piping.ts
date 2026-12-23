@@ -9,7 +9,7 @@
 //
 // A value that matches no answer is ignored and the question is asked as usual.
 
-import { questionKey } from "@/lib/vendor-api/targeting";
+import { isAgeKey, parseAgeRange, questionKey } from "@/lib/vendor-api/targeting";
 
 export const PIPE_PREFIX = "p_";
 
@@ -26,9 +26,113 @@ export function readPiped(params: URLSearchParams | Iterable<[string, string]>):
   return out;
 }
 
-/** The p_* parameters as they came, to carry from one page to the next. */
+// plain parameters vendors commonly send instead of p_<key>
+const PLAIN: Record<string, string> = {
+  age: "AGE",
+  gender: "GENDER",
+  sex: "GENDER",
+  zip: "ZIP",
+  zipcode: "ZIP",
+  zip_code: "ZIP",
+  postal: "ZIP",
+  postalcode: "ZIP",
+  postal_code: "ZIP",
+};
+
+/** Age in years from a birth date (YYYY-MM-DD, YYYYMMDD or a year), or null. */
+export function ageFromBirthDate(raw: string, now = new Date()): number | null {
+  const s = String(raw || "").trim();
+  let y: number, m = 1, d = 1;
+  let mm = /^(\d{4})-?(\d{2})-?(\d{2})$/.exec(s);
+  if (mm) { y = +mm[1]; m = +mm[2]; d = +mm[3]; }
+  else if ((mm = /^(\d{4})$/.exec(s))) y = +mm[1];
+  else return null;
+  let age = now.getUTCFullYear() - y;
+  if (now.getUTCMonth() + 1 < m || (now.getUTCMonth() + 1 === m && now.getUTCDate() < d)) age--;
+  return age >= 10 && age <= 110 ? age : null;
+}
+
+/**
+ * The p_* parameters to carry from one page to the next; plain age / gender / zip / birthDate
+ * parameters are carried too, as p_AGE / p_GENDER / p_ZIP (unless a p_ one is already there).
+ */
 export function pipedParams(params: URLSearchParams): Array<[string, string]> {
-  return Array.from(params.entries()).filter(([k]) => k.toLowerCase().startsWith(PIPE_PREFIX));
+  const out: Array<[string, string]> = Array.from(params.entries()).filter(([k]) => k.toLowerCase().startsWith(PIPE_PREFIX));
+  const have = new Set(out.map(([k]) => questionKey(k.slice(PIPE_PREFIX.length))));
+  for (const [k, v] of params.entries()) {
+    const val = String(v ?? "").trim();
+    if (!val) continue;
+    const lk = k.toLowerCase();
+    let key = PLAIN[lk];
+    let value = val;
+    if (!key && (lk === "birthdate" || lk === "dob" || lk === "birth_date")) {
+      const a = ageFromBirthDate(val);
+      if (a == null) continue;
+      key = "AGE";
+      value = String(a);
+    }
+    if (key && !have.has(key)) {
+      out.push([`${PIPE_PREFIX}${key}`, value]);
+      have.add(key);
+    }
+  }
+  return out;
+}
+
+const isGenderKey = (key: string) => /(^|_)(GENDER|SEX)(_|$)/.test(key);
+
+/**
+ * The piped value for a pre-screener question: by its key, the key without "STANDARD_",
+ * ZIP for a ZIP code question, AGE for an age question, GENDER for a gender question.
+ */
+export function pipedFor(
+  given: Map<string, string>,
+  q: { title?: string | null; question?: string | null; textType?: string | null }
+): string | undefined {
+  const keys: string[] = [];
+  for (const k of [questionKey(q.title), questionKey(q.question)]) {
+    if (!k) continue;
+    const bare = k.replace(/^STANDARD_/, "");
+    keys.push(k, bare, `STANDARD_${bare}`);
+  }
+  const t = questionKey(q.title);
+  if (String(q.textType || "").toUpperCase() === "ZIPCODE" || /(^|_)ZIP(CODE)?(_|$)/.test(t)) keys.push("ZIP", "ZIPCODE", "STANDARD_ZIPCODE");
+  if (isAgeKey(t)) keys.push("AGE");
+  if (isGenderKey(t)) keys.push("GENDER");
+  for (const k of keys) {
+    const v = given.get(k);
+    if (v) return v;
+  }
+  return undefined;
+}
+
+/**
+ * A piped answer for a single-choice question: by code or text; an age in years picks the
+ * bracket it falls in; a gender as text, M/F or 1/2 picks Male / Female.
+ */
+export function matchPipedChoice(
+  options: Array<{ code: string; label: string }>,
+  raw: string,
+  q: { title?: string | null }
+): string | null {
+  const direct = matchChoice(options, raw);
+  if (direct != null) return direct;
+  const key = questionKey(q.title);
+  if (isAgeKey(key)) {
+    const n = pipedAge(raw);
+    if (n == null) return null;
+    const hit = options.find((o) => {
+      const r = parseAgeRange(o.label);
+      return r && n >= r.min && (r.max == null || n <= r.max);
+    });
+    return hit ? hit.code : null;
+  }
+  if (isGenderKey(key)) {
+    const v = norm(raw);
+    const g = v === "1" ? "Male" : v === "2" ? "Female" : pipedGender(raw);
+    return g ? matchChoice(options, g) : null;
+  }
+  return null;
 }
 
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
