@@ -1,0 +1,268 @@
+// Our pre-screener -> Cint target group profiling.
+//
+// Cint's profile library (questions-translation) uses the same question names as our
+// standard qualifications (both follow the Lucid names: STANDARD_PETS, STANDARD_INDUSTRY ...);
+// a few core ones drop the prefix (AGE, GENDER, ZIP, STATE, REGION, HISPANIC, ETHNICITY, MSA, DMA).
+// A question is sent only when it actually restricts who qualifies, and only when every
+// qualifying answer can be matched to a Cint answer: otherwise Cint could exclude people we
+// accept, so that question stays on our pre-screener alone.
+
+import { cintApi, cintErrorText, readSetting, writeSetting, type CintConfig } from "./index";
+
+export type CintProfileDef = {
+  name: string;
+  qid: number;
+  kind: "range" | "selection" | "open_ended";
+  min?: number | null;
+  max?: number | null;
+  targets: { t: string; o: string }[];
+};
+
+export type OurOption = { label?: string | null; value?: string | null; enabled?: boolean | null; validate?: boolean | null };
+export type OurQuestion = {
+  title: string;
+  controlType: string; // RADIO | DROPDOWN | CHECKBOX | TEXT
+  textType?: string | null;
+  textMinLength?: number | null;
+  textMaxLength?: number | null;
+  options: OurOption[];
+};
+
+export type CintProfile = {
+  object: "regular";
+  question_id: number;
+  quotas_enabled: false;
+  targets: { text: string; conditions: any[]; quota: { completes_goal_percentage: number } }[];
+};
+
+export type MappedCriteria = { profiles: CintProfile[]; sent: string[]; skipped: { name: string; why: string }[] };
+
+/** Cint's profile library -> compact definitions. */
+export function parseProfileLibrary(body: any): CintProfileDef[] {
+  const list: any[] = Array.isArray(body?.profiles) ? body.profiles : Array.isArray(body) ? body : [];
+  const out: CintProfileDef[] = [];
+  for (const p of list) {
+    if (p?.object !== "regular") continue;
+    const targets: any[] = Array.isArray(p?.targets) ? p.targets : [];
+    const c0 = targets[0]?.conditions?.[0];
+    const qid = Number(c0?.question_id);
+    const kind = c0?.object;
+    if (!p?.name || !Number.isFinite(qid) || !["range", "selection", "open_ended"].includes(kind)) continue;
+    out.push({
+      name: String(p.name),
+      qid,
+      kind,
+      min: p?.constraints?.minimum ?? null,
+      max: p?.constraints?.maximum ?? null,
+      targets:
+        kind === "selection"
+          ? targets
+              .map((t) => ({ t: String(t?.text ?? ""), o: String(t?.conditions?.[0]?.option ?? "") }))
+              .filter((t) => t.o !== "")
+          : [],
+    });
+  }
+  return out;
+}
+
+/** Cint's profile library for a locale, cached a day. */
+export async function cintProfileLibrary(prisma: any, cfg: CintConfig, locale: string): Promise<CintProfileDef[]> {
+  const key = `cint_q:${locale}`;
+  const cached = await readSetting<{ at: number; list: CintProfileDef[] }>(prisma, key);
+  if (cached && Date.now() - cached.at < 24 * 3600 * 1000 && cached.list?.length) return cached.list;
+  const r = await cintApi(
+    prisma,
+    cfg,
+    "GET",
+    `/demand/accounts/${encodeURIComponent(cfg.accountId)}/questions-translation?locale=${encodeURIComponent(locale)}`
+  );
+  if (r.status >= 400) throw new Error(cintErrorText(r.body, r.status));
+  const list = parseProfileLibrary(r.body);
+  if (list.length) await writeSetting(prisma, key, { at: Date.now(), list });
+  return list;
+}
+
+const ALIASES: Record<string, string> = { ZIPCODE: "ZIP", POSTAL_CODE: "ZIP", POSTCODE: "ZIP" };
+
+/** Our question name -> Cint profile (exact name, else without "STANDARD_", else alias). */
+export function findProfile(lib: CintProfileDef[], title: string): CintProfileDef | null {
+  const t = String(title || "").trim().toUpperCase();
+  if (!t) return null;
+  const byName = new Map(lib.map((p) => [p.name.toUpperCase(), p]));
+  const bare = t.replace(/^STANDARD_/, "");
+  return byName.get(t) || byName.get(bare) || byName.get(ALIASES[bare] || "") || null;
+}
+
+/** Text for matching answers: case, punctuation and "&"/"and" don't matter. */
+export function normAnswer(s: unknown): string {
+  return String(s ?? "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9+]+/g, " ")
+    .trim();
+}
+
+/** "18-24" -> [18,24]; "65+" / "65 or older" -> [65,99]; "Under 18" -> [13,17]. */
+export function ageRange(s: unknown): [number, number] | null {
+  const t = String(s ?? "").toLowerCase();
+  let m = /(\d{1,3})\s*(?:-|–|to)\s*(\d{1,3})/.exec(t);
+  if (m) return [Number(m[1]), Number(m[2])];
+  m = /(\d{1,3})\s*(?:\+|or (?:older|over|above|more)|and (?:older|over|above))/.exec(t);
+  if (m) return [Number(m[1]), 99];
+  m = /(?:under|below|less than|younger than)\s*(\d{1,3})/.exec(t);
+  if (m) return [13, Number(m[1]) - 1];
+  m = /^\s*(\d{1,3})\s*$/.exec(t);
+  if (m) return [Number(m[1]), Number(m[1])];
+  return null;
+}
+
+/** Touching or overlapping ranges joined: [18,24]+[25,34] -> [18,34]. */
+export function mergeRanges(rs: [number, number][]): [number, number][] {
+  const s = [...rs].sort((a, b) => a[0] - b[0]);
+  const out: [number, number][] = [];
+  for (const r of s) {
+    const last = out[out.length - 1];
+    if (last && r[0] <= last[1] + 1) last[1] = Math.max(last[1], r[1]);
+    else out.push([r[0], r[1]]);
+  }
+  return out;
+}
+
+/** Equal shares of 100 (quotas are off; Cint still wants the shares). */
+function shares(n: number): number[] {
+  const base = Math.floor(100 / n);
+  return Array.from({ length: n }, (_, i) => (i === 0 ? 100 - base * (n - 1) : base));
+}
+
+function profileOf(qid: number, targets: { text: string; conditions: any[] }[]): CintProfile {
+  const pct = shares(targets.length);
+  return {
+    object: "regular",
+    question_id: qid,
+    quotas_enabled: false,
+    targets: targets.map((t, i) => ({ ...t, quota: { completes_goal_percentage: pct[i] } })),
+  };
+}
+
+const ZIP_RE = /^[A-Za-z0-9][A-Za-z0-9 -]{1,9}$/;
+
+/** Our pre-screener questions -> Cint profiles. */
+export function mapQualifications(lib: CintProfileDef[], questions: OurQuestion[]): MappedCriteria {
+  const profiles: CintProfile[] = [];
+  const sent: string[] = [];
+  const skipped: { name: string; why: string }[] = [];
+  const used = new Set<number>();
+
+  for (const q of questions) {
+    const name = q.title;
+    const def = findProfile(lib, name);
+    if (!def) {
+      skipped.push({ name, why: "no matching Cint question" });
+      continue;
+    }
+    if (used.has(def.qid)) continue;
+    const ctl = String(q.controlType || "").toUpperCase();
+    const opts = (q.options || []).filter((o) => o.enabled !== false);
+
+    // ---- ZIP / postal list ----
+    if (def.kind === "open_ended") {
+      const isZip = String(q.textType || "").toUpperCase() === "ZIPCODE";
+      const values = isZip
+        ? Array.from(new Set((q.options || []).map((o) => String(o.value ?? o.label ?? "").trim().toUpperCase()).filter((v) => ZIP_RE.test(v))))
+        : [];
+      if (!values.length) {
+        skipped.push({ name, why: "no list set (everyone qualifies)" });
+        continue;
+      }
+      profiles.push(
+        profileOf(def.qid, [
+          {
+            text: `${values.length} codes`,
+            conditions: [{ object: "open_ended", question_id: def.qid, allow_all_values: false, open_ended_values: values }],
+          },
+        ])
+      );
+      sent.push(`${name} (${values.length})`);
+      used.add(def.qid);
+      continue;
+    }
+
+    // ---- numeric range (age) ----
+    if (def.kind === "range") {
+      let ranges: [number, number][] = [];
+      if (ctl === "TEXT") {
+        const lo = Number(q.textMinLength || 0);
+        const hi = Number(q.textMaxLength || 0);
+        if (lo || hi) ranges = [[lo || 18, hi || 99]];
+      } else {
+        const allowed = opts.filter((o) => o.validate);
+        if (allowed.length && allowed.length < opts.length) {
+          const rs = allowed.map((o) => ageRange(o.value) || ageRange(o.label));
+          if (rs.some((r) => !r)) {
+            skipped.push({ name, why: "an answer couldn't be read as an age range" });
+            continue;
+          }
+          ranges = mergeRanges(rs as [number, number][]);
+        }
+      }
+      const lo0 = Number(def.min ?? 13);
+      const hi0 = Number(def.max ?? 99);
+      ranges = ranges
+        .map(([a, b]) => [Math.max(a, lo0), Math.min(b, hi0)] as [number, number])
+        .filter(([a, b]) => a <= b);
+      if (!ranges.length) {
+        skipped.push({ name, why: "no restriction" });
+        continue;
+      }
+      profiles.push(
+        profileOf(
+          def.qid,
+          ranges.map(([a, b]) => ({ text: `${a}-${b}`, conditions: [{ object: "range", question_id: def.qid, min: a, max: b }] }))
+        )
+      );
+      sent.push(`${name} (${ranges.map(([a, b]) => `${a}-${b}`).join(", ")})`);
+      used.add(def.qid);
+      continue;
+    }
+
+    // ---- single / multi choice ----
+    if (ctl === "TEXT") {
+      skipped.push({ name, why: "text answer, Cint question is a choice" });
+      continue;
+    }
+    const allowed = opts.filter((o) => o.validate);
+    if (!allowed.length || allowed.length === opts.length) {
+      skipped.push({ name, why: "no restriction" });
+      continue;
+    }
+    const byText = new Map<string, { t: string; o: string }>();
+    for (const t of def.targets) byText.set(normAnswer(t.t), t);
+    const byCode = new Map(def.targets.map((t) => [t.o, t]));
+    const hits: { t: string; o: string }[] = [];
+    const missing: string[] = [];
+    for (const o of allowed) {
+      const hit =
+        byText.get(normAnswer(o.label)) || byText.get(normAnswer(o.value)) || byCode.get(String(o.value ?? "").trim()) || null;
+      if (hit) {
+        if (!hits.some((h) => h.o === hit.o)) hits.push(hit);
+      } else missing.push(String(o.label || o.value || ""));
+    }
+    if (missing.length) {
+      skipped.push({ name, why: `answers not on Cint: ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "…" : ""}` });
+      continue;
+    }
+    if (hits.length >= def.targets.length) {
+      skipped.push({ name, why: "no restriction on Cint's answers" });
+      continue;
+    }
+    profiles.push(
+      profileOf(
+        def.qid,
+        hits.map((h) => ({ text: h.t, conditions: [{ object: "selection", question_id: def.qid, option: h.o }] }))
+      )
+    );
+    sent.push(`${name} (${hits.length} of ${def.targets.length})`);
+    used.add(def.qid);
+  }
+  return { profiles, sent, skipped };
+}

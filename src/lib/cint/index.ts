@@ -366,6 +366,9 @@ export type CintGroup = {
   lastError?: string | null;
   /** traffic only from Cint's test supplier (980) */
   test?: boolean;
+  /** pre-screener questions sent to Cint as targeting, and the ones kept on our side only */
+  criteria?: string[];
+  criteriaSkipped?: { name: string; why: string }[];
   createdAt: string;
   updatedAt: string;
 };
@@ -401,8 +404,23 @@ export function targetGroupBody(
   g: { name: string; locale: string; completesGoal: number; cpi: number; currency: string; loi: number; ir: number; startAt: string; endAt: string },
   liveUrl: string,
   testUrl: string,
-  opts: { testSupplier?: boolean } = {}
+  opts: { testSupplier?: boolean; profiles?: any[] } = {}
 ) {
+  // the project's qualifications (mapped from our pre-screener); Cint needs at least an age profile
+  const extra = Array.isArray(opts.profiles) ? opts.profiles : [];
+  const hasAge = extra.some((p) => Number(p?.question_id) === CINT_AGE_QUESTION);
+  const ageProfile = {
+    object: "regular",
+    question_id: CINT_AGE_QUESTION,
+    quotas_enabled: false,
+    targets: [
+      {
+        text: "18-99",
+        conditions: [{ object: "range", question_id: CINT_AGE_QUESTION, min: 18, max: 99 }],
+        quota: { completes_goal_percentage: 100 },
+      },
+    ],
+  };
   return {
     name: g.name.slice(0, 128),
     business_unit_id: cfg.businessUnitId,
@@ -419,23 +437,10 @@ export function targetGroupBody(
     locale: g.locale,
     completes_goal: g.completesGoal,
     ...(cfg.securityClientId ? { client_id: cfg.securityClientId } : {}),
-    // general population: adults 18-99 (Cint's age question 42), no quotas; our pre-screener does the screening
+    // general population 18-99 unless the pre-screener sets an age; plus the other mapped qualifications
     profiling: {
       profile_adjustment_type: "percentage",
-      profiles: [
-        {
-          object: "regular",
-          question_id: CINT_AGE_QUESTION,
-          quotas_enabled: false,
-          targets: [
-            {
-              text: "18-99",
-              conditions: [{ object: "range", question_id: CINT_AGE_QUESTION, min: 18, max: 99 }],
-              quota: { completes_goal_percentage: 100 },
-            },
-          ],
-        },
-      ],
+      profiles: hasAge ? extra : [ageProfile, ...extra],
     },
     // required by Cint; "prevent overfill" is Cint's recommended module for API projects
     fielding_assistant_assignment: { quota_overlay: { prevent_overfill: true, balance_fill: false } },

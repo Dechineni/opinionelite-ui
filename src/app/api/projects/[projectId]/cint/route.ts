@@ -37,6 +37,7 @@ import {
   type CintGroup,
   type CintProjectState,
 } from "@/lib/cint";
+import { cintProfileLibrary, mapQualifications, type MappedCriteria } from "@/lib/cint/qualifications";
 
 const H = { "Cache-Control": "no-store, max-age=0" };
 type Ctx = { params: Promise<{ projectId: string }> };
@@ -165,9 +166,25 @@ async function createGroup(
     ir: Math.max(1, Math.min(100, input.ir)),
     ...w,
   };
+  // the pre-screener's qualifications, as Cint targeting for this locale
+  let criteria: MappedCriteria = { profiles: [], sent: [], skipped: [] };
+  try {
+    const questions = await prisma.prescreenQuestion.findMany({
+      where: { projectId: project.id },
+      orderBy: { sortOrder: "asc" },
+      select: {
+        title: true, controlType: true, textType: true, textMinLength: true, textMaxLength: true,
+        options: { select: { label: true, value: true, enabled: true, validate: true } },
+      },
+    });
+    if (questions.length) criteria = mapQualifications(await cintProfileLibrary(prisma, cfg, input.locale), questions);
+  } catch (e: any) {
+    criteria.skipped.push({ name: "all", why: `Cint's question library couldn't be read: ${e?.message || e}` });
+  }
   const r = await cintApi(prisma, cfg, "POST", `${accountPath(cfg)}/projects/${encodeURIComponent(state.cintProjectId!)}/target-groups`, {
     body: targetGroupBody(cfg, g, cintLiveUrl(origin, project.code, cfg.supplierCode, false, input.countryCode || localeCountry(input.locale)), cintLiveUrl(origin, project.code, cfg.supplierCode, true, input.countryCode || localeCountry(input.locale)), {
       testSupplier: !!input.test,
+      profiles: criteria.profiles,
     }),
   });
   if (r.status >= 400 || !r.body?.id) throw new Error(cintErrorText(r.body, r.status));
@@ -186,6 +203,8 @@ async function createGroup(
     endAt: g.endAt,
     status: "DRAFT",
     test: !!input.test,
+    criteria: criteria.sent,
+    criteriaSkipped: criteria.skipped,
     createdAt: nowIso(),
     updatedAt: nowIso(),
   };

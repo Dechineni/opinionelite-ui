@@ -17,6 +17,8 @@ type Group = {
   status: "DRAFT" | "LAUNCHING" | "LIVE" | "PAUSED" | "COMPLETED" | "FAILED";
   lastError?: string | null;
   test?: boolean;
+  criteria?: string[];
+  criteriaSkipped?: { name: string; why: string }[];
   updatedAt: string;
 };
 type Resp = {
@@ -186,6 +188,16 @@ export default function CintPanel({ projectId }: { projectId: string }) {
                       </div>
                       <div className="font-mono text-[11px] text-slate-400">{g.id}</div>
                       {g.lastError && <div className="mt-1 text-rose-700">{g.lastError}</div>}
+                      {g.criteria && (
+                        <div className="mt-1 text-[11px] text-slate-500">
+                          Sent to Cint: {g.criteria.length ? g.criteria.join(", ") : "age 18-99 only"}
+                        </div>
+                      )}
+                      {g.criteriaSkipped && g.criteriaSkipped.filter((x) => !/no restriction|no list set/.test(x.why)).length > 0 && (
+                        <div className="text-[11px] text-amber-700" title={g.criteriaSkipped.map((x) => `${x.name}: ${x.why}`).join("\n")}>
+                          Our pre-screener only: {g.criteriaSkipped.filter((x) => !/no restriction|no list set/.test(x.why)).map((x) => x.name).join(", ")}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2">{g.locale}</td>
                     <td className="py-2">{g.completesGoal}</td>
