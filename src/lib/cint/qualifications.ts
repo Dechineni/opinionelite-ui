@@ -82,7 +82,26 @@ export async function cintProfileLibrary(prisma: any, cfg: CintConfig, locale: s
   return list;
 }
 
-const ALIASES: Record<string, string> = { ZIPCODE: "ZIP", POSTAL_CODE: "ZIP", POSTCODE: "ZIP" };
+// our name (without "STANDARD_") -> Cint's name, where they differ (Cint's Standard Qualifications list)
+const ALIASES: Record<string, string> = {
+  ZIPCODE: "ZIP",
+  POSTAL_CODE: "ZIP",
+  POSTCODE: "ZIP",
+  KIDS: "KIDS_STANDARD",
+  CAR_MODEL_US: "CAR_MODEL_US_STANDARD",
+  GAMING_PLATFORM: "STANDARD_GAMING_PLATFORMS",
+  GAMING_TYPES: "STANDARD_GAMING_TYPE",
+  GAMING_TIME: "STANDARD_GAMING_HOURS",
+  GAMING_PLAY: "STANDARD_GAMING_PARTNERS",
+  GAMING_DEVICES: "STANDARD_GAMING_DEVICE",
+  GAMING_PURCHASES: "STANDARD_GAMING_PURCHASE",
+  GAMING_LIVE: "STANDARD_GAMING_ONLINE",
+};
+
+// answers worded differently in our library and Cint's (compared without spaces)
+const ANSWER_ALIASES: Record<string, string> = {
+  yesforbothbusinessandpersonal: "yesforboth",
+};
 
 /** Our question name -> Cint profile (exact name, else without "STANDARD_", else alias). */
 export function findProfile(lib: CintProfileDef[], title: string): CintProfileDef | null {
@@ -236,13 +255,18 @@ export function mapQualifications(lib: CintProfileDef[], questions: OurQuestion[
       continue;
     }
     const byText = new Map<string, { t: string; o: string }>();
-    for (const t of def.targets) byText.set(normAnswer(t.t), t);
+    const tight = (x: unknown) => normAnswer(x).replace(/ /g, "");
+    for (const t of def.targets) {
+      byText.set(normAnswer(t.t), t);
+      byText.set(tight(t.t), t);
+    }
+    const look = (x: unknown) => byText.get(normAnswer(x)) || byText.get(tight(x)) || byText.get(ANSWER_ALIASES[tight(x)] || "\u0000");
     const byCode = new Map(def.targets.map((t) => [t.o, t]));
     const hits: { t: string; o: string }[] = [];
     const missing: string[] = [];
     for (const o of allowed) {
       const hit =
-        byText.get(normAnswer(o.label)) || byText.get(normAnswer(o.value)) || byCode.get(String(o.value ?? "").trim()) || null;
+        look(o.label) || look(o.value) || byCode.get(String(o.value ?? "").trim()) || null;
       if (hit) {
         if (!hits.some((h) => h.o === hit.o)) hits.push(hit);
       } else missing.push(String(o.label || o.value || ""));

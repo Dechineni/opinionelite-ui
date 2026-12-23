@@ -66,6 +66,26 @@ describe("qualifications", () => {
     expect(m.skipped.some((s) => s.name === "CSEC_IN_CDQ3")).toBe(true);
   });
 
+  it("matches differently worded answers and renamed questions", () => {
+    const lib2 = parseProfileLibrary({
+      profiles: [
+        { object: "regular", name: "STANDARD_CELL_PLAN", targets: [
+          { text: "Pre-paid", conditions: [{ object: "selection", question_id: 700, option: "1" }] },
+          { text: "Contract", conditions: [{ object: "selection", question_id: 700, option: "2" }] },
+        ] },
+        { object: "regular", name: "KIDS_STANDARD", targets: [
+          { text: "Yes", conditions: [{ object: "selection", question_id: 701, option: "1" }] },
+          { text: "No", conditions: [{ object: "selection", question_id: 701, option: "2" }] },
+        ] },
+      ],
+    });
+    const m = mapQualifications(lib2, [
+      { title: "STANDARD_CELL_PLAN", controlType: "RADIO", options: [opt("Prepaid", true), opt("Contract", false)] },
+      { title: "STANDARD_KIDS", controlType: "RADIO", options: [opt("Yes", true), opt("No", false)] },
+    ]);
+    expect(m.sent.length).toBe(2);
+  });
+
   it("keeps a question on our side when an allowed answer isn't on Cint", () => {
     const m = mapQualifications(lib, [
       { title: "STANDARD_PETS", controlType: "CHECKBOX", options: [opt("Dog", true), opt("Hamster", true), opt("Cat", false)] },

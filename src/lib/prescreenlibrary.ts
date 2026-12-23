@@ -2619,7 +2619,7 @@ export const LIBRARY_QUESTIONS: Record<LibraryProfileKey, LibraryQuestion[]> = {
             { label: "Midwest"},
             { label: "Northeast"},
             { label: "South"},
-            { label: "North"},
+            { label: "West"},
         ]
     },
     {
