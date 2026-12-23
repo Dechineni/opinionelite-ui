@@ -31,7 +31,7 @@ export type OurQuestion = {
 export type CintProfile = {
   object: "regular";
   question_id: number;
-  quotas_enabled: false;
+  quotas_enabled: boolean;
   targets: { text: string; conditions: any[]; quota: { completes_goal_percentage: number } }[];
 };
 
@@ -166,7 +166,26 @@ function profileOf(qid: number, targets: { text: string; conditions: any[] }[]):
 const ZIP_RE = /^[A-Za-z0-9][A-Za-z0-9 -]{1,9}$/;
 
 /** Our pre-screener questions -> Cint profiles. */
-export function mapQualifications(lib: CintProfileDef[], questions: OurQuestion[]): MappedCriteria {
+export type OurQuota = { question: string; answer: string; target: number };
+
+/** Quota shares for a profile's targets, when every target has a quota; else null (quotas off). */
+function quotaShares(targetAnswers: string[][], quotas: OurQuota[], title: string): number[] | null {
+  const mine = quotas.filter((q) => q.question.trim().toUpperCase() === title.trim().toUpperCase() && q.target > 0);
+  if (!mine.length) return null;
+  const by = new Map(mine.map((q) => [normAnswer(q.answer), q.target]));
+  const counts = targetAnswers.map((answers) => answers.reduce((s, a) => s + (by.get(normAnswer(a)) || 0), 0));
+  if (counts.some((c) => !(c > 0))) return null;
+  const total = counts.reduce((a, b) => a + b, 0);
+  const pct = counts.map((c) => Math.max(1, Math.floor((c / total) * 100)));
+  let diff = 100 - pct.reduce((a, b) => a + b, 0);
+  for (let i = 0; diff !== 0 && i < pct.length * 100; i++) {
+    const k = i % pct.length;
+    if (diff > 0) { pct[k]++; diff--; } else if (pct[k] > 1) { pct[k]--; diff++; }
+  }
+  return pct;
+}
+
+export function mapQualifications(lib: CintProfileDef[], questions: OurQuestion[], quotas: OurQuota[] = []): MappedCriteria {
   const profiles: CintProfile[] = [];
   const sent: string[] = [];
   const skipped: { name: string; why: string }[] = [];
@@ -279,14 +298,61 @@ export function mapQualifications(lib: CintProfileDef[], questions: OurQuestion[
       skipped.push({ name, why: "no restriction on Cint's answers" });
       continue;
     }
-    profiles.push(
-      profileOf(
-        def.qid,
-        hits.map((h) => ({ text: h.t, conditions: [{ object: "selection", question_id: def.qid, option: h.o }] }))
-      )
+    // which of our answers landed on each Cint answer (for quotas)
+    const answersFor = hits.map((h) =>
+      allowed.filter((o) => (look(o.label) || look(o.value) || byCode.get(String(o.value ?? "").trim()))?.o === h.o).map((o) => String(o.label || o.value || ""))
     );
-    sent.push(`${name} (${hits.length} of ${def.targets.length})`);
+    const pct = quotaShares(answersFor, quotas, name);
+    const prof = profileOf(
+      def.qid,
+      hits.map((h) => ({ text: h.t, conditions: [{ object: "selection", question_id: def.qid, option: h.o }] }))
+    );
+    if (pct) {
+      (prof as any).quotas_enabled = true;
+      prof.targets.forEach((t, i) => (t.quota.completes_goal_percentage = pct[i]));
+    }
+    profiles.push(prof);
+    sent.push(`${name} (${hits.length} of ${def.targets.length}${pct ? ", with quotas" : ""})`);
     used.add(def.qid);
   }
   return { profiles, sent, skipped };
+}
+
+
+/**
+ * The project's Desktop / Mobile / Tablet switches as Cint device qualifications
+ * (Cint's guide: desktop only = MS_is_mobile false; phones only = MS_is_mobile true + MS_is_tablet false; ...).
+ */
+export function mapDevices(
+  lib: CintProfileDef[],
+  d: { desktop?: boolean | null; mobile?: boolean | null; tablet?: boolean | null }
+): MappedCriteria {
+  const desk = d.desktop !== false, mob = d.mobile !== false, tab = d.tablet !== false;
+  const out: MappedCriteria = { profiles: [], sent: [], skipped: [] };
+  if ((desk && mob && tab) || (!desk && !mob && !tab)) return out;
+  const isMobile = lib.find((p) => p.name === "MS_is_mobile" && p.kind === "selection");
+  const isTablet = lib.find((p) => p.name === "MS_is_tablet" && p.kind === "selection");
+  const cond = (p: CintProfileDef | undefined, v: boolean) => {
+    const t = p?.targets.find((x) => x.o.toLowerCase() === String(v));
+    return p && t ? profileOf(p.qid, [{ text: t.t, conditions: [{ object: "selection", question_id: p.qid, option: t.o }] }]) : null;
+  };
+  let want: [CintProfileDef | undefined, boolean][] = [];
+  let label = "";
+  if (desk && !mob && !tab) { want = [[isMobile, false]]; label = "desktop only"; }
+  else if (!desk && mob && tab) { want = [[isMobile, true]]; label = "mobile and tablet"; }
+  else if (!desk && mob && !tab) { want = [[isMobile, true], [isTablet, false]]; label = "mobile only"; }
+  else if (!desk && !mob && tab) { want = [[isTablet, true]]; label = "tablet only"; }
+  else if (desk && mob && !tab) { want = [[isTablet, false]]; label = "no tablets"; }
+  else {
+    out.skipped.push({ name: "DEVICES", why: "desktop and tablet without mobile can't be set on Cint" });
+    return out;
+  }
+  const profs = want.map(([p, v]) => cond(p, v));
+  if (profs.some((p) => !p)) {
+    out.skipped.push({ name: "DEVICES", why: "Cint's device questions weren't found" });
+    return out;
+  }
+  out.profiles = profs as CintProfile[];
+  out.sent.push(`DEVICES (${label})`);
+  return out;
 }

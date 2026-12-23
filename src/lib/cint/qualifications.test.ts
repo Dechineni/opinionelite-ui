@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageRange, mapQualifications, mergeRanges, parseProfileLibrary, type CintProfileDef } from "./qualifications";
+import { ageRange, mapDevices, mapQualifications, mergeRanges, parseProfileLibrary, type CintProfileDef } from "./qualifications";
 
 const LIB_BODY = {
   profiles: [
@@ -84,6 +84,30 @@ describe("qualifications", () => {
       { title: "STANDARD_KIDS", controlType: "RADIO", options: [opt("Yes", true), opt("No", false)] },
     ]);
     expect(m.sent.length).toBe(2);
+  });
+
+  it("devices and quotas", () => {
+    const devLib = parseProfileLibrary({ profiles: [
+      { object: "regular", name: "MS_is_mobile", targets: [
+        { text: "False", conditions: [{ object: "selection", question_id: 8214, option: "false" }] },
+        { text: "True", conditions: [{ object: "selection", question_id: 8214, option: "true" }] } ] },
+      { object: "regular", name: "MS_is_tablet", targets: [
+        { text: "False", conditions: [{ object: "selection", question_id: 8213, option: "false" }] },
+        { text: "True", conditions: [{ object: "selection", question_id: 8213, option: "true" }] } ] },
+    ] });
+    const d1 = mapDevices(devLib, { desktop: true, mobile: false, tablet: false });
+    expect(JSON.stringify(d1.profiles.map((p) => [p.question_id, p.targets[0].conditions[0].option]))).toBe('[[8214,"false"]]');
+    const d2 = mapDevices(devLib, { desktop: false, mobile: true, tablet: false });
+    expect(d2.profiles.length).toBe(2);
+    expect(mapDevices(devLib, { desktop: true, mobile: true, tablet: true }).profiles.length).toBe(0);
+    expect(mapDevices(devLib, { desktop: true, mobile: false, tablet: true }).skipped.length).toBe(1);
+
+    const m = mapQualifications(lib, [
+      { title: "STANDARD_STATE", controlType: "DROPDOWN", options: [opt("NEW YORK", true), opt("ALASKA", false), opt("TEXAS", true)] },
+    ], [{ question: "STANDARD_STATE", answer: "NEW YORK", target: 30 }, { question: "STANDARD_STATE", answer: "TEXAS", target: 10 }]);
+    const st = m.profiles[0];
+    expect(st.quotas_enabled).toBe(true);
+    expect(JSON.stringify(st.targets.map((t) => t.quota.completes_goal_percentage))).toBe("[75,25]");
   });
 
   it("keeps a question on our side when an allowed answer isn't on Cint", () => {

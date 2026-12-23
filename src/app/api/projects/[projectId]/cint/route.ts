@@ -37,7 +37,7 @@ import {
   type CintGroup,
   type CintProjectState,
 } from "@/lib/cint";
-import { cintProfileLibrary, mapQualifications, type MappedCriteria } from "@/lib/cint/qualifications";
+import { cintProfileLibrary, mapDevices, mapQualifications, type MappedCriteria } from "@/lib/cint/qualifications";
 
 const H = { "Cache-Control": "no-store, max-age=0" };
 type Ctx = { params: Promise<{ projectId: string }> };
@@ -54,6 +54,10 @@ type Project = {
   supplierCpi: any;
   endDate: Date;
   countries: { countryCode: string }[];
+  desktop: boolean;
+  mobile: boolean;
+  tablet: boolean;
+  quotasEnabled: boolean;
 };
 
 function publicOrigin(req: Request): string {
@@ -79,6 +83,10 @@ async function loadProject(prisma: any, projectId: string): Promise<Project | nu
       supplierCpi: true,
       endDate: true,
       countries: { select: { countryCode: true } },
+      desktop: true,
+      mobile: true,
+      tablet: true,
+      quotasEnabled: true,
     },
   });
 }
@@ -177,7 +185,25 @@ async function createGroup(
         options: { select: { label: true, value: true, enabled: true, validate: true } },
       },
     });
-    if (questions.length) criteria = mapQualifications(await cintProfileLibrary(prisma, cfg, input.locale), questions);
+    const quotas = project.quotasEnabled
+      ? (
+          await prisma.projectQuota.findMany({
+            where: { projectId: project.id },
+            select: { prescreenQuestionTitle: true, quotaName: true, targetCompletes: true },
+          })
+        ).map((q: any) => ({ question: String(q.prescreenQuestionTitle || ""), answer: String(q.quotaName || ""), target: Number(q.targetCompletes) || 0 }))
+      : [];
+    const lib = await cintProfileLibrary(prisma, cfg, input.locale);
+    if (questions.length) criteria = mapQualifications(lib, questions, quotas);
+    const dev = mapDevices(lib, project);
+    criteria = {
+      profiles: [...criteria.profiles, ...dev.profiles],
+      sent: [...criteria.sent, ...dev.sent],
+      skipped: [...criteria.skipped, ...dev.skipped],
+    };
+    // CSEC classes are worked out from our own questions: Cint can't target them
+    const csecOff = await prisma.project.findUnique({ where: { id: project.id }, select: { csecTerminate: true } }).catch(() => null);
+    if (csecOff?.csecTerminate?.length) criteria.skipped.push({ name: "CSEC", why: "worked out from our questions; terminated on our side" });
   } catch (e: any) {
     criteria.skipped.push({ name: "all", why: `Cint's question library couldn't be read: ${e?.message || e}` });
   }

@@ -18,6 +18,7 @@ import { loadVendorCpiSettings, routerVendorCpi, vendorCpi } from "./cpi";
 import { vendorNRequired } from "./mappings";
 import { maskedClientId, maskedGroupId } from "./client-id";
 import { ageRanges, isAgeKey, isoCountry, questionKey, type AgeRange } from "./targeting";
+import { CSEC_COUNTRIES } from "@/lib/csec";
 
 export type VendorTargeting = {
   /** stable key of the question, e.g. AGE, STANDARD_INDUSTRY_HR; also the p_<key> name for answers on the entry link */
@@ -51,6 +52,8 @@ export type VendorProject = {
   projectType: string;
   status: "LIVE" | "PAUSED" | "CLOSED";
   country: string;
+  /** every study country (multi-country studies); the first is the main one */
+  countries?: string[];
   language: string;
   /** a stable, masked ID of the buyer (client) behind the project */
   clientId: string;
@@ -144,7 +147,8 @@ export async function regularProjects(
       id: true, code: true, name: true, projectType: true, status: true, countryCode: true, languageCode: true, clientId: true,
       ir: true, loi: true, sampleSize: true, projectCpi: true, vendorCpiOverride: true, currency: true, mobile: true, tablet: true,
       desktop: true, preScreen: true, quotasEnabled: true, vendorApiEnabled: true, updatedAt: true, vendorApiChangedAt: true,
-      groupId: true, uniqueIp: true,
+      groupId: true, uniqueIp: true, csecTerminate: true,
+      countries: { select: { countryCode: true } },
     },
   });
   if (projects.length === 0) return [];
@@ -198,7 +202,7 @@ export async function regularProjects(
   return projects.map((p) => {
     const map = mapBy.get(p.id);
     const visible = p.vendorApiEnabled && p.status === "ACTIVE";
-    const targeting = p.preScreen
+    const targeting: VendorTargeting[] = p.preScreen
       ? questions
           .filter((q) => q.projectId === p.id)
           .map((q): VendorTargeting => {
@@ -241,6 +245,21 @@ export async function regularProjects(
           })
           .filter((t) => t.answers.length > 0)
       : [];
+    // CSEC: the class is worked out from the CSEC questions; classes switched off are terminated
+    const csecOff = (p.csecTerminate || []).map(String).filter(Boolean);
+    if (p.preScreen && csecOff.length) {
+      const ccs = [p.countryCode, ...(p.countries || []).map((c) => c.countryCode)].map((c) => String(c || "").toUpperCase());
+      const classes = new Map<string, string>();
+      for (const cc of ccs) for (const k of CSEC_COUNTRIES[cc]?.classes || []) if (!classes.has(k.code)) classes.set(k.code, k.label);
+      const ok = [...classes.entries()].filter(([code]) => !csecOff.includes(code));
+      if (ok.length)
+        targeting.push({
+          questionKey: "CSEC",
+          question: "Socio-economic class (CSEC), worked out from the CSEC questions; other classes are terminated",
+          answers: ok.map(([, label]) => label),
+          answerCodes: ok.map(([code]) => code),
+        });
+    }
     const done = doneBy.get(p.id) ?? 0;
     return {
       projectId: p.code,
@@ -249,6 +268,7 @@ export async function regularProjects(
       projectType: p.projectType,
       status: !p.vendorApiEnabled ? ("CLOSED" as const) : STATUS[p.status] ?? "PAUSED",
       country: isoCountry(p.countryCode),
+      countries: [...new Set([p.countryCode, ...(p.countries || []).map((c) => c.countryCode)].filter(Boolean).map((c) => isoCountry(c)))],
       language: languageOf(p.languageCode),
       clientId: clientIds.get(p.clientId) ?? "CL-UNKNOWN",
       securityGroup: p.groupId ? groupIds.get(p.groupId) ?? null : null,
