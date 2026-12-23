@@ -18,6 +18,14 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const profileParam = (url.searchParams.get("profile") || "").trim();
 
+  // every profile's questions at once (the library search)
+  if (profileParam === "all") {
+    const profiles = getLibraryProfiles();
+    return NextResponse.json({
+      questions: profiles.flatMap((p) => getLibraryQuestions(p.key).map((q) => ({ ...q, profile: p.name }))),
+    });
+  }
+
   if (!profileParam) {
     return NextResponse.json({ profiles: getLibraryProfiles() });
   }

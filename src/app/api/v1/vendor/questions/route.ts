@@ -21,7 +21,7 @@ export async function GET(req: Request) {
       questions: getLibraryQuestions(p.key).map((q) => ({
         questionKey: questionKey(q.title),
         question: q.question,
-        type: q.controlType === "TEXT" ? "text" : "single",
+        type: q.controlType === "TEXT" ? "text" : q.controlType === "CHECKBOX" ? "multi" : "single",
         answers: (q.options || []).map((o) => ({ code: (o.value ?? o.label).trim(), label: o.label.trim() })),
       })),
     }));

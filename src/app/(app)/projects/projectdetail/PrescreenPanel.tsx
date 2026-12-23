@@ -786,6 +786,25 @@ function LibraryModal({
   const [loadingQuestions, setLoadingQuestions] = useState(false);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string>("");
+  // search across every profile: title, question or answer text
+  const [search, setSearch] = useState("");
+  const [allQuestions, setAllQuestions] = useState<(LibraryQuestion & { profile?: string })[] | null>(null);
+  const searching = search.trim().length > 0;
+  useEffect(() => {
+    if (!open || !searching || allQuestions) return;
+    fetch(`/api/prescreen-library?profile=all`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setAllQuestions(Array.isArray(j?.questions) ? j.questions : []))
+      .catch(() => setAllQuestions([]));
+  }, [open, searching, allQuestions]);
+  const shown: (LibraryQuestion & { profile?: string })[] = useMemo(() => {
+    if (!searching) return questions;
+    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+    return (allQuestions || []).filter((q) => {
+      const hay = [q.title, q.question, ...(q.options || []).map((o) => o.label)].join(" ").toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+  }, [searching, search, questions, allQuestions]);
 
   const selectedCount = useMemo(
     () => Object.values(selected).filter(Boolean).length,
@@ -844,13 +863,15 @@ function LibraryModal({
   }, [open, profileKey]);
 
   const toggleAllLib = (val: boolean) => {
-    const next: Record<string, boolean> = {};
-    for (const q of questions) next[q.key] = val;
+    const next: Record<string, boolean> = { ...selected };
+    for (const q of shown) next[q.key] = val;
     setSelected(next);
   };
 
   const addSelected = async () => {
-    const picks = questions.filter((q) => selected[q.key]);
+    const pool = [...questions, ...(allQuestions || [])];
+    const seenKeys = new Set<string>();
+    const picks = pool.filter((q) => selected[q.key] && !seenKeys.has(q.key) && (seenKeys.add(q.key), true));
     if (picks.length === 0) return;
 
     setAdding(true);
@@ -945,7 +966,18 @@ function LibraryModal({
               </Select>
             </div>
 
-            <div className="col-span-12 md:col-span-7 flex items-end justify-end gap-2">
+            <div className="col-span-12 md:col-span-4">
+              <Label>Search all profiles</Label>
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="e.g. income, diabetes, STANDARD_PETS"
+                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="col-span-12 md:col-span-3 flex items-end justify-end gap-2">
               <button
                 type="button"
                 onClick={() => toggleAllLib(true)}
@@ -980,11 +1012,11 @@ function LibraryModal({
                     <input
                       type="checkbox"
                       checked={
-                        questions.length > 0 &&
-                        selectedCount === questions.length
+                        shown.length > 0 &&
+                        shown.every((q) => selected[q.key])
                       }
                       onChange={(e) => toggleAllLib(e.target.checked)}
-                      disabled={questions.length === 0 || loadingQuestions}
+                      disabled={shown.length === 0 || loadingQuestions}
                     />
                   </th>
                   <th className="w-64 px-4 py-3">Title</th>
@@ -994,7 +1026,13 @@ function LibraryModal({
               </thead>
 
               <tbody>
-                {loadingQuestions ? (
+                {searching && !allQuestions ? (
+                  <tr>
+                    <td colSpan={4} className="px-4 py-6 text-center text-slate-500">
+                      Searching...
+                    </td>
+                  </tr>
+                ) : !searching && loadingQuestions ? (
                   <tr>
                     <td
                       colSpan={4}
@@ -1003,17 +1041,17 @@ function LibraryModal({
                       Loading questions...
                     </td>
                   </tr>
-                ) : questions.length === 0 ? (
+                ) : shown.length === 0 ? (
                   <tr>
                     <td
                       colSpan={4}
                       className="px-4 py-6 text-center text-slate-500"
                     >
-                      No questions found for this profile.
+                      {searching ? "No questions match your search." : "No questions found for this profile."}
                     </td>
                   </tr>
                 ) : (
-                  questions.map((q, idx) => (
+                  shown.map((q, idx) => (
                     <tr
                       key={q.key}
                       className={idx % 2 ? "bg-slate-50" : "bg-white"}
@@ -1030,13 +1068,17 @@ function LibraryModal({
                           }
                         />
                       </td>
-                      <td className="px-4 py-2">{q.title}</td>
+                      <td className="px-4 py-2">
+                        {q.title}
+                        {searching && q.profile ? <div className="text-[11px] text-slate-400">{q.profile}</div> : null}
+                      </td>
                       <td className="px-4 py-2">{q.question}</td>
                       <td className="px-4 py-2">
                         {q.controlType === "TEXT"
                           ? "Text"
-                          : q.controlType[0] +
-                            q.controlType.slice(1).toLowerCase()}
+                          : q.controlType === "CHECKBOX"
+                          ? "Multi choice"
+                          : "Single choice"}
                       </td>
                     </tr>
                   ))
