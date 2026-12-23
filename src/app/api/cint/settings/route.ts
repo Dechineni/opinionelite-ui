@@ -109,6 +109,15 @@ export async function POST(req: Request) {
       return NextResponse.json({ locales: await cintLocales(prisma, cfg) }, { headers: H });
     }
 
+    // raw look at Cint's question library for a locale (used to map our pre-screener)
+    if (b?.action === "questions-raw") {
+      const locale = String(b?.locale || "eng_us");
+      const path = `/demand/accounts/${encodeURIComponent(cfg.accountId)}/questions-translation?locale=${encodeURIComponent(locale)}` + (b?.q ? `&${String(b.q)}` : "");
+      const r = await cintApi(prisma, cfg, "GET", path);
+      const text = JSON.stringify(r.body ?? null);
+      return NextResponse.json({ status: r.status, size: text.length, sample: text.slice(0, Number(b?.n) || 6000) }, { headers: H });
+    }
+
     if (b?.action === "setup-supplier") {
       const links = cintExitLinks(publicOrigin(req));
       let code = cfg.supplierCode;
