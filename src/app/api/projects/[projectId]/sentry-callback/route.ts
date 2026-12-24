@@ -236,7 +236,17 @@ export async function GET(
     }
   };
 
-  try {
+  // A fail is final: a later "pass" for the same respondent (a retry, or an edited link) never overrides it.
+  const prior = await prisma.sentryRespondentResult
+    .findUnique({
+      where: { projectId_supplierCode_externalId: { projectId: project.id, supplierCode, externalId } },
+      select: { sentryResult: true, verisoulResult: true },
+    })
+    .catch(() => null);
+  const failed = (r: string | null | undefined) => /^FAIL/.test(String(r || "").toUpperCase());
+  const priorFail = !!prior && (failed(prior.sentryResult) || failed(prior.verisoulResult));
+
+  if (!priorFail) try {
     await prisma.sentryRespondentResult.upsert({
       where: {
         projectId_supplierCode_externalId: {
@@ -294,12 +304,16 @@ export async function GET(
   // 1 = Pass
   // 2 = Fail - Behavioral Interview
   // 3 = Fail - Tech Security Blocked
-  const isPass = status === "1";
-  const isFail = status === "2" || status === "3";
+  // Verisoul "Suspicious" / "Fake" terminates too, even when Sentry itself passed
+  const verisoulFail = failed(verisoulResult);
+  const isFail = status === "2" || status === "3" || verisoulFail || priorFail;
+  const isPass = status === "1" && !isFail;
 
   if (isFail) {
     // A failed Sentry result is a final termination for this respondent.
-    await finalizeSupplierEntryAsTerminate(`Sentry failure status ${status}`);
+    await finalizeSupplierEntryAsTerminate(
+      priorFail ? "earlier Sentry/Verisoul failure" : verisoulFail ? `Verisoul ${verisoulResult}` : `Sentry failure status ${status}`
+    );
 
     // back to the supplier's terminate URL (our Thanks page if it has none)
     const terminateUrl = new URL("/Thanks/Return?status=TERMINATE", url.origin);

@@ -16,6 +16,8 @@ export type ReasonCode =
   | "BLOCKED_IP"
   | "DUPLICATE_IP"
   | "SECURITY_GROUP"
+  | "SENTRY_FAILED"
+  | "SENTRY_FAILED_IP"
   | "COUNTRY_NOT_IN_STUDY"
   | "NO_COUNTRY"
   | "NO_UNIQUE_LINK_LEFT"
@@ -41,6 +43,8 @@ export const REASONS: Array<{ code: ReasonCode; status: string; description: str
   { code: "BLOCKED_IP", status: "TERMINATE", description: "The IP is on our system block list." },
   { code: "DUPLICATE_IP", status: "TERMINATE", description: "The project allows one entry per IP and the IP already entered." },
   { code: "SECURITY_GROUP", status: "TERMINATE", description: "Already entered another survey of the same security group." },
+  { code: "SENTRY_FAILED", status: "TERMINATE", description: "Failed (or skipped) the Sentry / Verisoul check." },
+  { code: "SENTRY_FAILED_IP", status: "TERMINATE", description: "Someone on this IP already failed the Sentry / Verisoul check on this project." },
   { code: "COUNTRY_NOT_IN_STUDY", status: "SURVEY_CLOSE", description: "The respondent's country is not in this study." },
   { code: "NO_COUNTRY", status: "SURVEY_CLOSE", description: "The respondent's country could not be detected." },
   { code: "NO_UNIQUE_LINK_LEFT", status: "SURVEY_CLOSE", description: "The client's unique survey links ran out." },

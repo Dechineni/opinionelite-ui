@@ -75,6 +75,8 @@ type CacheValue = {
   groupId: string | null;
   /** CSEC questions on the pre-screener: add CSEC=<code> to the client link */
   csec: boolean;
+  /** CloudResearch Sentry on: a stored Sentry + Verisoul pass is required */
+  sentry: boolean;
 };
 
 type CacheEntry = { v: CacheValue; exp: number };
@@ -120,6 +122,7 @@ async function loadProjectBasicsWithTimeout(
         uniqueIp: true,
         uniqueIpDepth: true,
         groupId: true,
+        sentryEnabled: true,
         preScreen: true,
         prescreenQuestions: { where: { title: { startsWith: CSEC_TITLE_PREFIX } }, select: { id: true }, take: 1 },
       },
@@ -140,6 +143,7 @@ async function loadProjectBasicsWithTimeout(
     uniqueIp: boolean;
     uniqueIpDepth: number | null;
     groupId: string | null;
+    sentryEnabled: boolean;
     preScreen: boolean;
     prescreenQuestions: { id: string }[];
   } | null>;
@@ -213,6 +217,7 @@ export async function GET(
   let uniqueIpDepth: number | null = cached?.uniqueIpDepth ?? null;
   let groupId: string | null = cached?.groupId ?? null;
   let csecOn = cached?.csec ?? false;
+  let sentryOn = cached?.sentry ?? false;
 
   if (cached) {
     projectIdReal = cached.id;
@@ -247,6 +252,7 @@ export async function GET(
       uniqueIpDepth = project.uniqueIpDepth ?? null;
       groupId = project.groupId ?? null;
       csecOn = !!project.preScreen && project.prescreenQuestions.length > 0;
+      sentryOn = !!project.sentryEnabled;
       const perCountryLinks =
         countryLinkMode === "PER_COUNTRY" && extraCountries.some((c) => (c.surveyLiveUrl || "").trim());
 
@@ -270,6 +276,7 @@ export async function GET(
         uniqueIpDepth,
         groupId,
         csec: csecOn,
+        sentry: sentryOn,
       };
 
       memPut(`live:${projectId}`, cacheValue);
@@ -585,6 +592,26 @@ export async function GET(
   // New attempt only: blocked IP, one entry per IP, security group (Project Group).
   // A respondent coming back to their own attempt is never blocked by it.
   if (!reusableRedirect && haveRealId && usableExternalId && supplierId && externalId) {
+    // Sentry projects: only a stored Sentry pass (and no Verisoul fail) gets in; the link itself is not trusted
+    if (sentryOn) {
+      const res = await prisma.sentryRespondentResult
+        .findFirst({
+          where: { projectId: projectIdReal, externalId, supplierCode: { in: [supplierId, ""] } },
+          select: { sentryResult: true, verisoulResult: true },
+          orderBy: { lastSeenAt: "desc" },
+        })
+        .catch((e: any) => {
+          console.error("[survey-live] Sentry result lookup failed:", e);
+          return undefined;
+        });
+      // undefined = lookup failed: don't punish the respondent for our database
+      if (res !== undefined) {
+        const verisoulBad = /^FAIL/.test(String(res?.verisoulResult || "").toUpperCase());
+        if (!res || res.sentryResult !== "PASS" || verisoulBad) {
+          return exitTo("TERMINATE", "SENTRY_FAILED", projectIdReal, projectCodeReal || projectIdReal);
+        }
+      }
+    }
     const block = await checkEntrySecurity(prisma, {
       projectId: projectIdReal,
       supplierCode: supplierId,
@@ -593,6 +620,7 @@ export async function GET(
       uniqueIp,
       uniqueIpDepth,
       groupId,
+      sentry: sentryOn,
     }).catch((e) => {
       console.error("[survey-live] entry security check failed:", e);
       return null;

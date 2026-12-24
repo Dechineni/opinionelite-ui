@@ -32,7 +32,7 @@ export async function POST(req: Request) {
     const proj = await prisma.project.findUnique({
       where: { code },
       select: {
-        id: true, countryCode: true, uniqueIp: true, uniqueIpDepth: true, groupId: true,
+        id: true, countryCode: true, uniqueIp: true, uniqueIpDepth: true, groupId: true, sentryEnabled: true,
         countries: { select: { countryCode: true } },
       },
     });
@@ -60,6 +60,7 @@ export async function POST(req: Request) {
       uniqueIp: !!proj.uniqueIp,
       uniqueIpDepth: proj.uniqueIpDepth,
       groupId: proj.groupId,
+      sentry: !!proj.sentryEnabled,
     });
     if (block) reasons.push({ code: block });
 
